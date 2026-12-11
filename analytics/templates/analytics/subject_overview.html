@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ overview.subject }} Overview | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'insights' %}">Insights</a><span class="crumb-sep">/</span>{{ overview.subject }}{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'report' size=24 class_='page-title-ico' %}{{ overview.subject }} Overview</h1>
+        <p class="sub">Subject with the most students at risk &middot; SY {{ school_year }}</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'insights' %}">{% icon 'arrow-left' size=15 %} Back to Insights</a>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat high-risk">
+        <span class="stat-ico">{% icon 'students' size=20 %}</span>
+        <div class="value">{{ overview.at_risk_count }}</div>
+        <div class="label">Students at risk (HIGH + MODERATE)</div>
+    </div>
+    <div class="stat high-risk">
+        <span class="stat-ico">{% icon 'trending-up' size=20 %}</span>
+        <div class="value">{{ overview.high_count }}</div>
+        <div class="label">HIGH risk</div>
+    </div>
+    <div class="stat warn">
+        <span class="stat-ico">{% icon 'alert' size=20 %}</span>
+        <div class="value">{{ overview.moderate_count }}</div>
+        <div class="label">MODERATE risk</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'target' size=20 %}</span>
+        <div class="value">{{ overview.avg_grade }}</div>
+        <div class="label">Average grade</div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>Risk Distribution in {{ overview.subject }}</h2>
+        <span class="muted">{{ overview.student_count }} students with grades in this subject</span>
+    </div>
+    <div class="card">
+        {% for bar in overview.risk_bars %}
+        <div class="chart-bar-row">
+            <div class="chart-bar-label chart-bar-label-left">{{ bar.level|title }}</div>
+            <div class="chart-bar-track">
+                <div class="chart-bar-fill" style="width: {{ bar.width }}%; background: {{ bar.color }};"></div>
+            </div>
+            <div class="chart-bar-value chart-bar-value-wide"><strong>{{ bar.count }}</strong> <span class="muted">students &middot; {{ bar.width }}%</span></div>
+        </div>
+        {% endfor %}
+    </div>
+    {% include "analytics/_interpretation.html" with interpretation=overview.interpretation %}
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>Students to Prioritize</h2>
+        <span class="muted">HIGH first, then MODERATE, then LOW</span>
+    </div>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr>
+                <th>Student</th>
+                <th>Grade / Section</th>
+                <th>Average grade</th>
+                <th>Failing quarters</th>
+                <th>Risk</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in student_rows %}
+            <tr>
+                <td><strong>{{ row.student.full_name }}</strong><br><span class="muted">{{ row.student.lrn }}</span></td>
+                <td>Grade {{ row.student.grade_level }} &middot; {{ row.student.strand }} &middot; {{ row.student.section }}</td>
+                <td>{{ row.average_grade }}</td>
+                <td>{{ row.failing_grades }}</td>
+                <td>
+                    {% if row.risk_level %}
+                    <span class="badge badge-{{ row.risk_level|lower }}">{{ row.risk_level }}</span>
+                    {% else %}
+                    <span class="badge badge-neutral">No prediction</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <a class="btn btn-secondary btn-small" href="{% url 'student_detail' row.student.pk %}">{% icon 'eye' size=14 %} View</a>
+                    {% if row.risk_level == 'HIGH' or row.risk_level == 'MODERATE' %}
+                    <a class="btn btn-small" href="{% url 'intervention_create' %}?student={{ row.student.pk }}">{% icon 'interventions' size=14 %} Intervene</a>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="muted">No students found for this subject.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% include "analytics/_pagination.html" %}
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>{% icon 'interventions' size=17 %} Recommended Intervention Plan</h2>
+        <span class="muted">What to do for this subject</span>
+    </div>
+    <div class="intervention-plan">
+        {% for step in overview.intervention_plan %}
+        <div class="card intervention-step">
+            <div class="intervention-step-head">
+                <span class="intervention-step-number">{{ forloop.counter }}</span>
+                <strong>{{ step.title }}</strong>
+            </div>
+            <p>{{ step.detail }}</p>
+            <div class="intervention-step-meta">
+                <span class="badge badge-neutral">{{ step.owner }}</span>
+                <span class="muted">{{ step.when }}</span>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

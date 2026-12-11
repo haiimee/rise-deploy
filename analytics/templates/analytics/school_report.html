@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}School Report | RISE{% endblock %}
+{% block breadcrumb %}School Report{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'report' size=24 class_='page-title-ico' %}School Risk Report</h1>
+        <p class="sub">Guimba Senior High School &middot; SY {{ school_year }}</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'prediction_export' %}">{% icon 'download' size=15 %} Download CSV</a>
+        <a class="btn btn-secondary" href="{% url 'dashboard' %}">{% icon 'dashboard' size=15 %} Dashboard</a>
+        <button type="button" class="btn" onclick="window.print()">{% icon 'print' size=15 %} Print / Save PDF</button>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat good">
+        <span class="stat-ico">{% icon 'check' size=20 %}</span>
+        <div class="value">{{ totals.LOW }}</div><div class="label">Low Risk</div>
+    </div>
+    <div class="stat warn">
+        <span class="stat-ico">{% icon 'alert' size=20 %}</span>
+        <div class="value">{{ totals.MODERATE }}</div><div class="label">Moderate Risk</div>
+    </div>
+    <div class="stat high-risk">
+        <span class="stat-ico">{% icon 'trending-up' size=20 %}</span>
+        <div class="value">{{ totals.HIGH }}</div><div class="label">High Risk</div>
+    </div>
+</div>
+{% include "analytics/_interpretation.html" with interpretation=risk_interpretation %}
+
+<div class="section">
+    <h2>Student Risk Detail</h2>
+    <div class="filter-head">
+        {% icon 'filter' size=15 %} <span>Filters</span>
+        {% if report_filters.q or report_filters.risk or report_filters.strand or report_filters.section or report_filters.grade_level %}
+        <span class="filter-chips">
+            {% if report_filters.q %}<span class="filter-chip">Search: {{ report_filters.q }}</span>{% endif %}
+            {% if report_filters.risk %}<span class="filter-chip">{{ report_filters.risk|title }}</span>{% endif %}
+            {% if report_filters.strand %}<span class="filter-chip">{{ report_filters.strand }}</span>{% endif %}
+            {% if report_filters.grade_level %}<span class="filter-chip">Grade {{ report_filters.grade_level }}</span>{% endif %}
+            {% if report_filters.section %}<span class="filter-chip">{{ report_filters.section }}</span>{% endif %}
+        </span>
+        {% endif %}
+        <span class="filter-hint">Dropdowns update the table instantly</span>
+    </div>
+    <form method="get" class="filter-card filter-panel auto-filter">
+        <div class="filter-field filter-field-search">
+            <label for="report-q">Search student</label>
+            <input id="report-q" type="text" name="q" value="{{ report_filters.q }}" placeholder="Name or LRN...">
+        </div>
+        <div class="filter-field">
+            <label for="report-risk">Risk level</label>
+            <select id="report-risk" name="risk">
+                <option value="">All risk levels</option>
+                {% for value, label in risk_levels %}
+                <option value="{{ value }}" {% if report_filters.risk == value %}selected{% endif %}>{{ label|title }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="report-grade">Grade level</label>
+            <select id="report-grade" name="grade_level">
+                <option value="">All grades</option>
+                {% for value, label in grade_levels %}
+                <option value="{{ value }}" {% if report_filters.grade_level == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="report-strand">Strand</label>
+            <select id="report-strand" name="strand">
+                <option value="">All strands</option>
+                {% for value, label in strands %}
+                <option value="{{ value }}" {% if report_filters.strand == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="report-section">Section</label>
+            <select id="report-section" name="section">
+                <option value="">All sections</option>
+                {% for value in sections %}
+                <option value="{{ value }}" {% if report_filters.section == value %}selected{% endif %}>{{ value }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn">{% icon 'filter' size=15 %} Apply</button>
+            <a class="btn btn-secondary" href="{% url 'school_report' %}">Reset</a>
+        </div>
+    </form>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>LRN</th><th>Student</th><th>Strand</th><th>Section</th><th>Risk</th><th>Score</th></tr>
+        </thead>
+        <tbody>
+            {% for pred in rows %}
+            <tr>
+                <td>{{ pred.student.lrn }}</td>
+                <td><strong>{{ pred.student.full_name }}</strong></td>
+                <td>{{ pred.student.strand }}</td>
+                <td>{{ pred.student.section }}</td>
+                <td><span class="badge badge-{{ pred.risk_level|lower }}">{{ pred.get_risk_level_display }}</span></td>
+                <td>{{ pred.risk_score }}%</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="muted">No predictions yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% include "analytics/_pagination.html" %}
+</div>
+
+<div class="section">
+    <h2>Summary by Strand</h2>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>Strand</th><th>Low</th><th>Moderate</th><th>High</th><th>Total</th></tr>
+        </thead>
+        <tbody>
+            {% for strand, counts in summary.items %}
+            <tr>
+                <td><strong>{{ strand }}</strong></td>
+                <td>{{ counts.low }}</td>
+                <td>{{ counts.moderate }}</td>
+                <td><span class="badge badge-high">{{ counts.high }}</span></td>
+                <td>{{ counts.total }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="muted">No predictions yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+
+<div class="section">
+    <h2>Summary by Section</h2>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>Grade</th><th>Section</th><th>Low</th><th>Moderate</th><th>High</th><th>Total</th></tr>
+        </thead>
+        <tbody>
+            {% for key, sec in section_summary.items %}
+            <tr>
+                <td>{{ sec.grade_level }}</td>
+                <td>{{ sec.label }}</td>
+                <td>{{ sec.low }}</td>
+                <td>{{ sec.moderate }}</td>
+                <td><span class="badge badge-high">{{ sec.high }}</span></td>
+                <td>{{ sec.total }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="muted">No predictions yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% include "analytics/_interpretation.html" with interpretation=section_interpretation %}
+</div>
+
+<p class="muted" style="margin-top:18px">Generated {% now "F j, Y H:i" %} by RISE &middot; AI-assisted risk assessment &mdash; for guidance and intervention purposes.</p>
+{% endblock %}

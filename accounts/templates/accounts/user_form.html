@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}New User | RISE{% endblock %}
+{% block breadcrumb %}Add User{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'users' size=24 class_='page-title-ico' %}Create User Account</h1>
+        <p class="sub">After creating the account, give the user their username and password.</p>
+    </div>
+</div>
+
+<form method="post" class="form-card">
+    {% csrf_token %}
+    {{ form }}
+    {% if form.non_field_errors %}<div class="error">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="actions">
+        <button type="submit" class="btn">{% icon 'plus' size=15 %} Create user</button>
+        <a class="btn btn-secondary" href="{% url 'user_list' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

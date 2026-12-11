@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Attendance | RISE{% endblock %}
+{% block breadcrumb %}Attendance{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'calendar' size=24 class_='page-title-ico' %}Attendance</h1>
+        <p class="sub">Daily register for {{ selected_date|date:"F j, Y" }}. Select a section, mark the page, and save.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'attendance_list' %}?date={{ today|date:'Y-m-d' }}">{% icon 'refresh' size=15 %} Today</a>
+        <a class="btn btn-secondary" href="{% url 'student_list' %}">{% icon 'students' size=15 %} My Students</a>
+    </div>
+</div>
+
+<div class="stats-grid attendance-stats">
+    <div class="stat good">
+        <span class="stat-ico">{% icon 'check' size=20 %}</span>
+        <div class="value">{{ summary.PRESENT }}</div>
+        <div class="label">Present</div>
+    </div>
+    <div class="stat warn">
+        <span class="stat-ico">{% icon 'clock' size=20 %}</span>
+        <div class="value">{{ summary.LATE }}</div>
+        <div class="label">Late</div>
+    </div>
+    <div class="stat high-risk">
+        <span class="stat-ico">{% icon 'x' size=20 %}</span>
+        <div class="value">{{ summary.ABSENT }}</div>
+        <div class="label">Absent</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'consent' size=20 %}</span>
+        <div class="value">{{ summary.EXCUSED }}</div>
+        <div class="label">Excused</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'help' size=20 %}</span>
+        <div class="value">{{ summary.UNRECORDED }}</div>
+        <div class="label">Not recorded</div>
+    </div>
+</div>
+<p class="muted attendance-rate-note">
+    Attendance rate for this view: <strong>{{ attendance_rate }}%</strong>
+    (present + late, out of {{ recorded_total }} recorded student{{ recorded_total|pluralize }};
+    {{ summary_total }} student{{ summary_total|pluralize }} in the selected grade/strand/section).
+</p>
+
+<div class="filter-card">
+    <div class="filter-head">
+        {% icon 'filter' size=15 %} <span>Filters</span>
+        <span class="filter-chips">
+            <span class="filter-chip">{{ selected_date|date:"M j, Y" }}</span>
+            {% if filters.q %}<span class="filter-chip">Search: {{ filters.q }}</span>{% endif %}
+            {% if filters.grade_level %}<span class="filter-chip">Grade {{ filters.grade_level }}</span>{% endif %}
+            {% if filters.strand %}<span class="filter-chip">{{ filters.strand }}</span>{% endif %}
+            {% if filters.section %}<span class="filter-chip">{{ filters.section }}</span>{% endif %}
+            {% if current_status %}<span class="filter-chip">{{ current_status }}</span>{% endif %}
+        </span>
+        <span class="filter-hint">Dropdowns update the register instantly</span>
+    </div>
+    <form method="get" class="filter-panel filter-panel-auto auto-filter">
+        <div class="filter-field">
+            <label for="attendance-date">Date</label>
+            <input id="attendance-date" type="date" name="date" value="{{ selected_date|date:'Y-m-d' }}" data-auto-submit>
+        </div>
+        <div class="filter-field filter-field-search">
+            <label for="attendance-q">Search student</label>
+            <input id="attendance-q" type="text" name="q" value="{{ filters.q }}" placeholder="Name or LRN...">
+        </div>
+        <div class="filter-field">
+            <label for="attendance-grade">Grade level</label>
+            <select id="attendance-grade" name="grade_level">
+                <option value="">All grades</option>
+                {% for value, label in grade_levels %}
+                <option value="{{ value }}" {% if filters.grade_level == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="attendance-strand">Strand</label>
+            <select id="attendance-strand" name="strand">
+                <option value="">All strands</option>
+                {% for value, label in strands %}
+                <option value="{{ value }}" {% if filters.strand == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="attendance-section">Section</label>
+            <select id="attendance-section" name="section">
+                <option value="">All sections</option>
+                {% for value in sections %}
+                <option value="{{ value }}" {% if filters.section == value %}selected{% endif %}>{{ value }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="attendance-status">Show</label>
+            <select id="attendance-status" name="status">
+                <option value="">All students</option>
+                <option value="UNRECORDED" {% if current_status == 'UNRECORDED' %}selected{% endif %}>Not recorded</option>
+                {% for value, label in attendance_statuses %}
+                <option value="{{ value }}" {% if current_status == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn">{% icon 'filter' size=15 %} Apply</button>
+            <a class="btn btn-secondary" href="{% url 'attendance_list' %}">Reset</a>
+        </div>
+    </form>
+</div>
+
+<form method="post" class="attendance-form" data-no-loading>
+    {% csrf_token %}
+    <input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">
+    <input type="hidden" name="return_query" value="{{ return_query }}">
+    <div class="section-header attendance-toolbar">
+        <div>
+            <h2>Class register</h2>
+            <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} &middot; {{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }}</span>
+        </div>
+        <div class="actions">
+            <button type="button" class="btn btn-secondary btn-small" data-mark-all="PRESENT">Mark page present</button>
+            <button type="button" class="btn btn-secondary btn-small" data-mark-all="">Clear page</button>
+            <button type="submit" class="btn">{% icon 'check' size=15 %} Save attendance</button>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+    <table class="attendance-table">
+        <thead>
+            <tr>
+                <th>Student</th>
+                <th>Status</th>
+                <th>Remarks</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for student in students %}
+            <tr>
+                <td>
+                    <input type="hidden" name="student_ids" value="{{ student.pk }}">
+                    <strong>{{ student.full_name }}</strong>
+                    <span class="row-sub">{{ student.lrn }} &middot; Grade {{ student.grade_level }} {{ student.strand }} {{ student.section }}</span>
+                </td>
+                <td>
+                    <select name="status_{{ student.pk }}" aria-label="Attendance status for {{ student.full_name }}" class="status-select">
+                        <option value="" {% if not student.attendance_status %}selected{% endif %}>Not recorded</option>
+                        {% for value, label in attendance_statuses %}
+                        <option value="{{ value }}" {% if student.attendance_status == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </td>
+                <td>
+                    <input type="text" name="remarks_{{ student.pk }}" value="{{ student.attendance_remarks|default:'' }}" maxlength="200" placeholder="Optional remarks" aria-label="Remarks for {{ student.full_name }}">
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="3" class="muted">No students match these filters.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <p class="muted form-hint">Saving only updates the students shown on this page. Choosing <strong>Not recorded</strong> removes that day's record.</p>
+</form>
+
+{% include "analytics/_pagination.html" %}
+{% endblock %}
+{% block body_class %}attendance-page{% endblock %}

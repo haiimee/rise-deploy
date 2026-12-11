@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}My Dashboard | RISE{% endblock %}
+{% block breadcrumb %}My Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'dashboard' size=24 class_='page-title-ico' %}My Dashboard</h1>
+        {% if student is not None %}
+        <p class="sub">{{ student.full_name }} &middot; Grade {{ student.grade_level }} &middot; {{ student.strand }} &middot; {{ student.section }} &middot; {{ student.school_year }}</p>
+        {% endif %}
+    </div>
+    {% if student is not None %}
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'report_card' student.pk %}">{% icon 'report' size=15 %} My Report Card</a>
+    </div>
+    {% endif %}
+</div>
+
+{% if student is None %}
+<div class="card"><p class="muted">Walang linked student record ang account na ito. Kumonsulta sa administrator.</p></div>
+{% else %}
+{% if latest_prediction %}
+<div class="section">
+    <div class="alert {% if latest_prediction.risk_level == 'HIGH' %}alert-warning{% else %}alert-info{% endif %}">
+        {% icon 'alert' size=17 %}
+        <div>
+            <strong>Latest risk assessment:</strong>
+            <span class="badge badge-{{ latest_prediction.risk_level|lower }}">{{ latest_prediction.get_risk_level_display }}</span>
+            risk score {{ latest_prediction.risk_score }}%
+            &mdash; {{ latest_prediction.predicted_at|date:"M j, Y" }}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="section">
+    <div class="section-header"><h2>{% icon 'trending-up' size=17 %} My Grade Trend</h2></div>
+    {% include "analytics/_grade_trend.html" %}
+</div>
+
+<div class="section">
+    <div class="section-header"><h2>{% icon 'report' size=17 %} Grades</h2></div>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr>
+                <th>Subject</th>
+                <th>Term</th>
+                <th>Grade</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for record in records %}
+            <tr>
+                <td>{{ record.subject }}</td>
+                <td>{{ record.get_term_display }}</td>
+                <td>{{ record.grade }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="3" class="muted">No grades recorded yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+
+{% if interventions %}
+<div class="section">
+    <div class="section-header"><h2>{% icon 'interventions' size=17 %} Guidance / Interventions</h2></div>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr>
+                <th>Intervention</th>
+                <th>Status</th>
+                <th>Start</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for iv in interventions %}
+            <tr>
+                <td>{{ iv.get_intervention_type_display }}</td>
+                <td><span class="badge badge-neutral">{{ iv.get_status_display }}</span></td>
+                <td>{{ iv.start_date|date:"M j, Y" }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

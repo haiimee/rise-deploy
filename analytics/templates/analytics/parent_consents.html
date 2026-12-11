@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Consents | RISE{% endblock %}
+{% block breadcrumb %}Consents{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'consent' size=24 class_='page-title-ico' %}Parental Consents</h1>
+        <p class="sub">Overview of data consents on record. Parents update these from their portal.</p>
+    </div>
+</div>
+
+<form method="get" class="filters">
+    <label class="checkbox-label"><input type="checkbox" name="pending" value="1" {% if request.GET.pending %}checked{% endif %} onchange="this.form.submit()"> Only pending</label>
+    <noscript><button type="submit" class="btn-secondary">{% icon 'filter' size=15 %} Filter</button></noscript>
+</form>
+
+<div class="table-wrap">
+<table>
+    <thead>
+        <tr>
+            <th>Student</th>
+            <th>Giver</th>
+            <th>Status</th>
+            <th>Agreed</th>
+            <th>Updated</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in consents %}
+        <tr>
+            <td><a class="link" href="{% url 'student_detail' item.student.pk %}"><strong>{{ item.student.full_name }}</strong></a></td>
+            <td>{% if item.giver %}{{ item.giver.get_full_name|default:item.giver.username }}{% else %}—{% endif %}</td>
+            <td><span class="badge badge-{% if item.is_consented %}low{% else %}high{% endif %}">{{ item.display_state }}</span></td>
+            <td>{{ item.agreed_at|date:"M j, Y"|default:"—" }}</td>
+            <td>{{ item.updated_at|date:"M j, Y" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="muted">No consent records found.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+
+{% if is_paginated %}
+<div class="pagination">
+    {% if page_obj.has_previous %}<a href="?page=1">first</a><a href="?page={{ page_obj.previous_page_number }}">{% icon 'chev-left' size=14 %} prev</a>{% endif %}
+    <span class="current">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">next {% icon 'chev-right' size=14 %}</a><a href="?page={{ page_obj.paginator.num_pages }}">last</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

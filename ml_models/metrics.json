@@ -1,0 +1,55 @@
+{
+  "model_version": "1.0.0",
+  "num_samples": 250,
+  "num_positive_at_risk": 67,
+  "accuracy": 0.98,
+  "precision": 1.0,
+  "recall": 0.9230769230769231,
+  "f1_score": 0.96,
+  "cv_mean_accuracy": 0.99,
+  "cv_std_accuracy": 0.012247448713915901,
+  "confusion_matrix": [
+    [
+      37,
+      0
+    ],
+    [
+      1,
+      12
+    ]
+  ],
+  "feature_importances": [
+    {
+      "feature": "gwa",
+      "importance": 0.4068
+    },
+    {
+      "feature": "failed_subjects",
+      "importance": 0.3154
+    },
+    {
+      "feature": "attendance_rate",
+      "importance": 0.0852
+    },
+    {
+      "feature": "conduct_grade",
+      "importance": 0.0589
+    },
+    {
+      "feature": "homework_completion",
+      "importance": 0.0563
+    },
+    {
+      "feature": "participation",
+      "importance": 0.0359
+    },
+    {
+      "feature": "absences",
+      "importance": 0.0358
+    },
+    {
+      "feature": "tardiness",
+      "importance": 0.0057
+    }
+  ]
+}

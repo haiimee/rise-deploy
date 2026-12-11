@@ -1,0 +1,219 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Dashboard | RISE{% endblock %}
+{% block breadcrumb %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'dashboard' size=24 class_='page-title-ico' %}Dashboard</h1>
+        <p class="sub">Welcome, {{ role_name }}. Analytics overview &mdash; Guimba Senior High School &middot; SY {{ school_year }}</p>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat">
+        <span class="stat-ico">{% icon 'school' size=20 %}</span>
+        <div class="value">{{ enrolled_count }}</div>
+        <div class="label">Enrolled Students</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'students' size=20 %}</span>
+        <div class="value">{{ student_count }}</div>
+        <div class="label">Total Student Records</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'target' size=20 %}</span>
+        <div class="value">{{ total_predicted }}</div>
+        <div class="label">Students Predicted</div>
+    </div>
+    <div class="stat high-risk">
+        <span class="stat-ico">{% icon 'trending-up' size=20 %}</span>
+        <div class="value">{{ totals.HIGH }}</div>
+        <div class="label">High-Risk Students</div>
+    </div>
+</div>
+
+<div class="section">
+    <h2>Risk Distribution</h2>
+    <div class="card">
+        {% for bar in risk_bars %}
+        <div class="chart-bar-row">
+            <div class="chart-bar-label">{{ bar.level }}</div>
+            <div class="chart-bar-track">
+                <div class="chart-bar-fill" style="width: {{ bar.width }}%; background: {{ bar.color }};"></div>
+            </div>
+            <div class="chart-bar-value">{{ bar.count }}</div>
+        </div>
+        {% endfor %}
+    </div>
+    {% include "analytics/_interpretation.html" with interpretation=risk_interpretation %}
+</div>
+
+<div class="section">
+    <h2>Risk by Strand</h2>
+    <div class="card">
+        {% if strand_overview %}
+        <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Strand</th>
+                    <th>Low</th>
+                    <th>Moderate</th>
+                    <th>High</th>
+                    <th>Total</th>
+                    <th>At-risk rate</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in strand_overview %}
+                <tr>
+                    <td><strong>{{ row.label }}</strong></td>
+                    <td><span class="badge badge-low">{{ row.low }}</span></td>
+                    <td><span class="badge badge-moderate">{{ row.moderate }}</span></td>
+                    <td><span class="badge badge-high">{{ row.high }}</span></td>
+                    <td>{{ row.total }}</td>
+                    <td>{{ row.at_risk_rate }}%</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            </table>
+        </div>
+        <div class="stacked-legend">
+            <span><i class="dot dot-low"></i> Low</span>
+            <span><i class="dot dot-moderate"></i> Moderate</span>
+            <span><i class="dot dot-high"></i> High</span>
+        </div>
+        <div class="stacked-list">
+            {% for row in strand_overview %}
+            <div class="stacked-row">
+                <div class="stacked-label">{{ row.label }}</div>
+                <div class="stacked-track">
+                    <div class="stacked-seg seg-low" style="width: {{ row.low_pct }}%;"></div>
+                    <div class="stacked-seg seg-moderate" style="width: {{ row.moderate_pct }}%;"></div>
+                    <div class="stacked-seg seg-high" style="width: {{ row.high_pct }}%;"></div>
+                </div>
+                <div class="stacked-value">{{ row.total }}</div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted">No predictions yet.</p>
+        {% endif %}
+    </div>
+    {% include "analytics/_interpretation.html" with interpretation=strand_interpretation %}
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>High-Risk Student Watchlist</h2>
+        <span class="muted">Top {{ top_risk|length }} &middot; latest prediction run</span>
+    </div>
+    {% if top_risk %}
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr>
+                <th>LRN</th>
+                <th>Name</th>
+                <th>Strand / Section</th>
+                <th>Risk Level</th>
+                <th class="num">Risk Score</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for pred in top_risk %}
+            <tr>
+                <td>{{ pred.student.lrn }}</td>
+                <td><strong>{{ pred.student.full_name }}</strong></td>
+                <td>{{ pred.student.strand }} &middot; {{ pred.student.section }}</td>
+                <td><span class="badge badge-high">{{ pred.get_risk_level_display }}</span></td>
+                <td class="num">{{ pred.risk_score }}%</td>
+                <td><a class="btn btn-secondary btn-small" href="{% url 'student_detail' pred.student.pk %}">{% icon 'eye' size=14 %} View</a></td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="muted">No high-risk students predicted in the latest run.</p>
+    {% endif %}
+    {% include "analytics/_interpretation.html" with interpretation=watchlist_interpretation %}
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>{% icon 'escalation' size=17 %} Needs Attention</h2>
+    </div>
+    {% if open_escalation_count or pending_consents or low_attendance %}
+    <div class="df-grid">
+        {% if open_escalations %}
+        <div class="card">
+            <h3>{% icon 'escalation' size=15 %} Open Escalations
+                {% if open_escalation_count %}<span class="badge badge-high">{{ open_escalation_count }}</span>{% endif %}
+            </h3>
+            {% for item in open_escalations %}
+            <div class="activity-item">
+                <a class="link" href="{% url 'student_detail' item.student.pk %}"><strong>{{ item.student.full_name }}</strong></a>
+                <span class="activity-detail">{{ item.reason|truncatechars:60 }}</span>
+            </div>
+            {% endfor %}
+            <a class="btn btn-secondary btn-small" href="{% url 'escalation_list' %}">View all</a>
+        </div>
+        {% endif %}
+
+        {% if pending_consents %}
+        <div class="card">
+            <h3>{% icon 'consent' size=15 %} Pending Consents
+                <span class="badge badge-high">{{ pending_consents|length }}</span>
+            </h3>
+            {% for item in pending_consents %}
+            <div class="activity-item">
+                <a class="link" href="{% url 'student_detail' item.student.pk %}"><strong>{{ item.student.full_name }}</strong></a>
+                <span class="activity-detail">Consent pending{% if item.giver %} from {{ item.giver.get_full_name|default:item.giver.username }}{% endif %}</span>
+            </div>
+            {% endfor %}
+            <a class="btn btn-secondary btn-small" href="{% url 'consent_list' %}">View all</a>
+        </div>
+        {% endif %}
+
+        {% if low_attendance %}
+        <div class="card">
+            <h3>{% icon 'alert' size=15 %} Low Attendance
+                <span class="muted">below {{ attendance_warning }}%</span>
+            </h3>
+            {% for pred in low_attendance %}
+            <div class="activity-item">
+                <a class="link" href="{% url 'student_detail' pred.student.pk %}"><strong>{{ pred.student.full_name }}</strong></a>
+                <span class="activity-detail">Attendance {{ pred.latest_attendance }}%</span>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="card"><p class="muted">No open escalations, pending consents, or low-attendance flags.</p></div>
+    {% endif %}
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>Recent Activity</h2>
+        {% if user.role == 'ADMIN' %}
+        <a class="btn btn-secondary btn-small" href="{% url 'activity_log' %}">View all</a>
+        {% endif %}
+    </div>
+    <div class="card activity-list">
+        {% for log in recent_activity %}
+        <div class="activity-item">
+            <span class="badge badge-neutral activity-action">{{ log.action }}</span>
+            <span class="activity-detail">{{ log.details|default:"—" }}</span>
+            <span class="activity-when">{{ log.created_at|date:"M j, H:i" }}</span>
+        </div>
+        {% empty %}
+        <p class="muted">No activity recorded yet.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

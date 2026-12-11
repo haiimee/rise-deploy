@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Compose Message | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'message_list' %}">Messages</a><span class="crumb-sep">/</span>Compose{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'send' size=24 class_='page-title-ico' %}Compose Message</h1>
+        {% if student %}<p class="sub">Regarding {{ student.full_name }}</p>{% endif %}
+    </div>
+</div>
+
+{% if message_sent %}
+<div class="section">
+    <div class="alert alert-success">{% icon 'check' size=17 %} Your message was sent.</div>
+</div>
+{% endif %}
+
+{% if staff_list %}
+<p class="muted" style="margin-bottom:8px">You can message: {% for s in staff_list %}<span class="badge badge-neutral">{{ s.get_full_name|default:s.username }} ({{ s.get_role_display }})</span> {% endfor %}</p>
+{% endif %}
+
+<form method="post" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="actions">
+        <button type="submit" class="btn">{% icon 'send' size=15 %} Send</button>
+        <a class="btn btn-secondary" href="{% url 'message_list' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

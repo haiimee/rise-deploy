@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Import Students | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'student_list' %}">My Students</a><span class="crumb-sep">/</span>Import{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'upload' size=24 class_='page-title-ico' %}Import Students (CSV)</h1>
+    </div>
+</div>
+
+{% if created is not None %}
+<div class="alert alert-info">
+    {% icon 'check' size=17 %}
+    <div>
+        <strong>Done:</strong> {{ created }} student(s) created, {{ duplicates }} duplicate LRN(s) skipped, {{ missing }} row(s) missing LRN skipped.
+        {% if malformed %}<br>Ignored: {{ malformed|join:"; " }}{% endif %}
+    </div>
+</div>
+{% endif %}
+{% if form.errors %}
+<div class="alert alert-warning">{% icon 'alert' size=17 %}{{ form.errors }}</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="actions">
+        <button type="submit" class="btn">{% icon 'upload' size=15 %} Import</button>
+        <a class="btn btn-secondary" href="{% url 'student_list' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

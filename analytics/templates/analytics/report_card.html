@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Report Card: {{ student.full_name }} | RISE{% endblock %}
+{% block breadcrumb %}{% if user.role == 'TEACHER' or user.role == 'GUIDANCE' or user.role == 'ADMIN' %}<a href="{% url 'student_list' %}">My Students</a>{% elif user.role == 'PARENT' %}<a href="{% url 'parent_dashboard' %}">My Children</a>{% else %}<a href="{% url 'student_dashboard' %}">My Dashboard</a>{% endif %}<span class="crumb-sep">/</span><a href="{% url 'student_detail' student.pk %}">{{ student.full_name }}</a><span class="crumb-sep">/</span>Report Card{% endblock %}
+{% block content %}
+<div class="page-head no-print" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'report' size=24 class_='page-title-ico' %}Report Card</h1>
+        <p class="sub">Official-style summary of grades, attendance, and activities. Print or save as PDF.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'student_detail' student.pk %}">{% icon 'arrow-left' size=15 %} Back</a>
+        {% if user.role == 'TEACHER' or user.role == 'GUIDANCE' or user.role == 'ADMIN' %}
+        <a class="btn btn-secondary" href="{% url 'student_report' student.pk %}">{% icon 'insights' size=15 %} Risk Report</a>
+        {% endif %}
+        <button type="button" class="btn" onclick="window.print()">{% icon 'print' size=15 %} Print / Save PDF</button>
+    </div>
+</div>
+
+<div class="report-card">
+    <div class="report-card-head">
+        <div class="report-seal">RISE</div>
+        <div class="report-school">
+            <p class="report-republic">Republic of the Philippines &middot; Department of Education</p>
+            <h1>Guimba Senior High School</h1>
+            <p class="report-address">Senior High School Report Card &middot; School Year {{ school_year }}</p>
+        </div>
+        <div class="report-seal report-seal-alt">SHS</div>
+    </div>
+
+    <div class="report-student">
+        <div><span>Student</span><strong>{{ student.full_name }}</strong></div>
+        <div><span>LRN</span><strong>{{ student.lrn }}</strong></div>
+        <div><span>Grade &amp; Section</span><strong>Grade {{ student.grade_level }} &middot; {{ student.strand }} &middot; {{ student.section }}</strong></div>
+        <div><span>Sex</span><strong>{{ student.get_sex_display }}</strong></div>
+        <div><span>Birth date</span><strong>{{ student.birth_date|date:"F j, Y" }}</strong></div>
+        <div><span>Status</span><strong>{{ student.get_enrollment_status_display }}</strong></div>
+    </div>
+
+    <div class="report-card-body">
+        <div class="report-main">
+            <h2>Scholastic Record</h2>
+            <table class="report-table">
+                <thead>
+                    <tr>
+                        <th>Learning Area / Subject</th>
+                        <th class="num">Q1</th>
+                        <th class="num">Q2</th>
+                        <th class="num">Q3</th>
+                        <th class="num">Q4</th>
+                        <th class="num">Final</th>
+                        <th>Remarks</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in subject_rows %}
+                    <tr>
+                        <td>{{ row.subject }}</td>
+                        <td class="num">{{ row.q1|default_if_none:"—" }}</td>
+                        <td class="num">{{ row.q2|default_if_none:"—" }}</td>
+                        <td class="num">{{ row.q3|default_if_none:"—" }}</td>
+                        <td class="num">{{ row.q4|default_if_none:"—" }}</td>
+                        <td class="num"><strong>{% if row.final is not None %}{{ row.final|floatformat:2 }}{% else %}—{% endif %}</strong></td>
+                        <td>{% if row.passed %}<span class="badge badge-low">Passed</span>{% elif row.final is not None %}<span class="badge badge-high">Failed</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="7" class="muted">No grades recorded for {{ school_year }}.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            <div class="report-average">
+                <div>
+                    <span>General Average</span>
+                    <strong>{% if general_average is not None %}{{ general_average|floatformat:2 }}{% else %}—{% endif %}</strong>
+                </div>
+                <div>
+                    <span>Result</span>
+                    <strong>{% if general_average is not None %}{% if passed %}PASSED{% else %}FAILED{% endif %}{% else %}—{% endif %}</strong>
+                </div>
+                <div>
+                    <span>Passing Grade</span>
+                    <strong>75.00</strong>
+                </div>
+            </div>
+        </div>
+
+        <aside class="report-side">
+            <h2>Attendance</h2>
+            <dl class="report-list">
+                <dt>Present</dt><dd>{{ attendance.present }}</dd>
+                <dt>Late</dt><dd>{{ attendance.late }}</dd>
+                <dt>Absent</dt><dd>{{ attendance.absent }}</dd>
+                <dt>Excused</dt><dd>{{ attendance.excused }}</dd>
+                <dt>Total days recorded</dt><dd>{{ attendance.total }}</dd>
+                <dt>Attendance rate</dt><dd><strong>{{ attendance.rate }}%</strong></dd>
+            </dl>
+            {% if attributes %}
+            <p class="report-note">Latest term record: {{ attributes.school_year }} {{ attributes.get_term_display }} &middot; {{ attributes.absences }} absence{{ attributes.absences|pluralize }}, {{ attributes.tardiness }} tardy record{{ attributes.tardiness|pluralize }}.</p>
+            {% endif %}
+
+            <h2>Conduct</h2>
+            <p class="report-conduct">{% if attributes %}{{ attributes.conduct_grade|floatformat:2 }}{% else %}<span class="muted">Not recorded</span>{% endif %}</p>
+
+            <h2>Activities</h2>
+            <dl class="report-list">
+                <dt>Completed</dt><dd>{{ activity_summary.completed }}</dd>
+                <dt>Missing</dt><dd>{{ activity_summary.missing }}</dd>
+                <dt>Excused</dt><dd>{{ activity_summary.excused }}</dd>
+                <dt>Completion rate</dt><dd><strong>{{ activity_summary.rate }}%</strong></dd>
+            </dl>
+        </aside>
+    </div>
+
+    <h2 class="report-section-title">Activity Summary by Subject</h2>
+    <table class="report-table report-table-compact">
+        <thead>
+            <tr><th>Subject</th><th class="num">Total</th><th class="num">Completed</th><th class="num">Missing</th><th class="num">Excused</th></tr>
+        </thead>
+        <tbody>
+            {% for row in activity_by_subject %}
+            <tr>
+                <td>{{ row.subject }}</td>
+                <td class="num">{{ row.total }}</td>
+                <td class="num">{{ row.completed }}</td>
+                <td class="num">{% if row.missing %}<strong class="text-danger">{{ row.missing }}</strong>{% else %}0{% endif %}</td>
+                <td class="num">{{ row.excused }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="muted">No activities recorded for {{ school_year }}.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    {% if latest_prediction %}
+    <div class="report-monitoring">
+        <strong>RISE monitoring note:</strong>
+        latest risk level is <span class="badge badge-{{ latest_prediction.risk_level|lower }}">{{ latest_prediction.get_risk_level_display }}</span>
+        (risk score {{ latest_prediction.risk_score }}%, {{ latest_prediction.predicted_at|date:"F j, Y" }}).
+        This is an early-warning indicator for guidance and intervention, not a grade.
+    </div>
+    {% endif %}
+
+    <div class="report-signatures">
+        <div>
+            <span class="signature-line"></span>
+            <strong>Class Adviser</strong>
+            <span class="muted">Signature over printed name</span>
+        </div>
+        <div>
+            <span class="signature-line"></span>
+            <strong>Parent / Guardian</strong>
+            <span class="muted">Signature over printed name</span>
+        </div>
+        <div>
+            <span class="signature-line"></span>
+            <strong>School Principal</strong>
+            <span class="muted">Signature over printed name</span>
+        </div>
+    </div>
+
+    <p class="report-generated">Generated by RISE on {% now "F j, Y H:i" %} &middot; Guimba Senior High School &middot; SY {{ school_year }}</p>
+</div>
+{% endblock %}

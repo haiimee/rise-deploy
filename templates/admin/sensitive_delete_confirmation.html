@@ -1,0 +1,27 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls %}
+{% block content %}
+<div class="sensitive-delete" style="max-width:640px">
+    <h1>{{ title }}: {{ object }}</h1>
+    <p class="errornote">This record is sensitive. Deleting it is permanent and will be recorded in the Django admin log.</p>
+    {% if error %}<p class="errornote">{{ error }}</p>{% endif %}
+    <form method="post">
+        {% csrf_token %}
+        <p>
+            <label>
+                <input type="checkbox" name="confirm_delete" required>
+                I understand this record cannot be restored after deletion.
+            </label>
+        </p>
+        <p>
+            <label for="id_confirmation">Type DELETE to confirm:</label>
+            <input type="text" id="id_confirmation" name="confirmation" autocomplete="off"
+                   spellcheck="false" required style="display:block;margin-top:6px;padding:8px">
+        </p>
+        <div class="submit-row">
+            <input type="submit" value="Yes, delete permanently" class="default">
+            <a href="{% url opts|admin_urlname:'changelist' %}">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

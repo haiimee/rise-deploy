@@ -1,0 +1,39 @@
+# Render Blueprint — deploy RISE straight from a GitHub repository.
+# Dashboard: https://dashboard.render.com/blueprints
+#
+# The free plan uses an ephemeral disk, so the SQLite demo database is rebuilt
+# on each deploy/restart by start.sh -> bootstrap_demo. For persistence, create
+# a Render PostgreSQL instance and uncomment RISE_DATABASE_URL below.
+services:
+  - type: web
+    name: rise
+    runtime: python
+    plan: free
+    buildCommand: "bash build.sh"
+    startCommand: "bash start.sh"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.3"
+      - key: RISE_DEBUG
+        value: "0"
+      - key: RISE_SECRET_KEY
+        generateValue: true
+      - key: RISE_FORCE_HTTPS
+        value: "1"
+      # Demo mode seeds synthetic students + the demo login accounts.
+      # Set to "0" for a real deployment and create your own admin instead.
+      - key: RISE_DEMO_MODE
+        value: "1"
+      - key: RISE_ALLOWED_HOSTS
+        value: "localhost,127.0.0.1,[::1]"
+      # - key: RISE_DATABASE_URL
+      #   fromDatabase:
+      #     name: rise-db
+      #     property: connectionString
+
+# Uncomment together with RISE_DATABASE_URL above for persistent data.
+# databases:
+#   - name: rise-db
+#     plan: free
+#     databaseName: rise
+#     user: rise

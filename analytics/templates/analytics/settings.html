@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Settings | RISE{% endblock %}
+{% block breadcrumb %}Settings{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'settings' size=24 class_='page-title-ico' %}Risk Threshold Settings</h1>
+        <p class="sub">These values control how predictions are classified as LOW, MODERATE, or HIGH risk.</p>
+    </div>
+</div>
+
+{% if messages %}
+<div class="section">
+    {% for message in messages %}
+    <div class="alert alert-success">{% icon 'check' size=17 %}{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<form method="post" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="actions">
+        <button type="submit" class="btn">{% icon 'check' size=15 %} Save settings</button>
+    </div>
+</form>
+{% endblock %}

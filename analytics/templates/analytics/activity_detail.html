@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ activity.title }} | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'activity_list' %}">Activities</a><span class="crumb-sep">/</span>{{ activity.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'notes' size=24 class_='page-title-ico' %}{{ activity.title }}</h1>
+        <p class="sub">
+            {{ activity.subject }} &middot; {{ activity.get_kind_display }} &middot; {{ activity.term }} &middot;
+            Grade {{ activity.grade_level }} {{ activity.strand }} {{ activity.section }} &middot;
+            due {{ activity.due_date|date:"F j, Y" }} &middot; max score {{ activity.max_score|floatformat:2 }}
+        </p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'activity_list' %}">{% icon 'arrow-left' size=15 %} Activities</a>
+        <a class="btn btn-secondary" href="{% url 'attendance_list' %}?date={{ activity.due_date|date:'Y-m-d' }}&amp;grade_level={{ activity.grade_level }}&amp;strand={{ activity.strand }}&amp;section={{ activity.section }}">{% icon 'calendar' size=15 %} Attendance</a>
+    </div>
+</div>
+
+{% if activity.description %}
+<div class="card activity-description">
+    <h2>Instructions</h2>
+    <p>{{ activity.description|linebreaksbr }}</p>
+</div>
+{% endif %}
+
+<div class="stats-grid activity-stats">
+    <div class="stat">
+        <span class="stat-ico">{% icon 'students' size=20 %}</span>
+        <div class="value">{{ summary.total }}</div>
+        <div class="label">Students in section</div>
+    </div>
+    <div class="stat good">
+        <span class="stat-ico">{% icon 'check' size=20 %}</span>
+        <div class="value">{{ summary.completed }}</div>
+        <div class="label">Completed</div>
+    </div>
+    <div class="stat high-risk">
+        <span class="stat-ico">{% icon 'alert' size=20 %}</span>
+        <div class="value">{{ summary.missing }}</div>
+        <div class="label">Missing</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'consent' size=20 %}</span>
+        <div class="value">{{ summary.excused }}</div>
+        <div class="label">Excused</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'target' size=20 %}</span>
+        <div class="value">{{ summary.rate }}%</div>
+        <div class="label">Completion rate</div>
+    </div>
+</div>
+
+<div class="filter-card">
+    <div class="filter-head">
+        {% icon 'filter' size=15 %} <span>Filter submissions</span>
+        <span class="filter-chips">
+            {% if current_status %}<span class="filter-chip">{{ current_status }}</span>{% endif %}
+            {% if search %}<span class="filter-chip">Search: {{ search }}</span>{% endif %}
+        </span>
+        <span class="filter-hint">Dropdowns update the roster instantly</span>
+    </div>
+    <form method="get" class="filter-panel auto-filter">
+        <div class="filter-field filter-field-search">
+            <label for="submission-q">Search student</label>
+            <input id="submission-q" type="text" name="q" value="{{ search }}" placeholder="Name or LRN...">
+        </div>
+        <div class="filter-field">
+            <label for="submission-status">Status</label>
+            <select id="submission-status" name="status">
+                <option value="">All students</option>
+                {% for value, label in statuses %}
+                <option value="{{ value }}" {% if current_status == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn">{% icon 'filter' size=15 %} Apply</button>
+            <a class="btn btn-secondary" href="{% url 'activity_detail' activity.pk %}">Reset</a>
+        </div>
+    </form>
+</div>
+
+<form method="post" class="activity-submissions-form" data-no-loading>
+    {% csrf_token %}
+    <input type="hidden" name="return_query" value="{{ return_query }}">
+    <div class="section-header attendance-toolbar">
+        <div>
+            <h2>Submissions</h2>
+            <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} &middot; {{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }}</span>
+        </div>
+        <div class="actions">
+            <button type="button" class="btn btn-secondary btn-small" data-mark-all="SUBMITTED">Mark page submitted</button>
+            <button type="button" class="btn btn-secondary btn-small" data-mark-all="MISSING">Mark page missing</button>
+            <button type="submit" class="btn">{% icon 'check' size=15 %} Save submissions</button>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+    <table class="submission-table">
+        <thead>
+            <tr>
+                <th>Student</th>
+                <th>Status</th>
+                <th>Score</th>
+                <th>Remarks</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>
+                <td>
+                    <input type="hidden" name="student_ids" value="{{ row.student.pk }}">
+                    <strong>{{ row.student.full_name }}</strong>
+                    <span class="row-sub">{{ row.student.lrn }}</span>
+                </td>
+                <td>
+                    <select name="status_{{ row.student.pk }}" aria-label="Submission status for {{ row.student.full_name }}" class="status-select">
+                        {% for value, label in statuses %}
+                        <option value="{{ value }}" {% if row.status == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </td>
+                <td>
+                    <input type="number" name="score_{{ row.student.pk }}" value="{{ row.submission.score|default_if_none:'' }}" min="0" max="{{ activity.max_score }}" step="0.01" placeholder="/ {{ activity.max_score|floatformat:2 }}" aria-label="Score for {{ row.student.full_name }}" class="score-input">
+                </td>
+                <td>
+                    <input type="text" name="remarks_{{ row.student.pk }}" value="{{ row.submission.remarks|default:'' }}" maxlength="200" placeholder="Optional remarks" aria-label="Remarks for {{ row.student.full_name }}">
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="muted">No students match these filters.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <p class="muted form-hint">A score is required only when the status is <strong>Graded</strong>. Saving only updates the students shown on this page.</p>
+</form>
+
+{% include "analytics/_pagination.html" %}
+{% endblock %}

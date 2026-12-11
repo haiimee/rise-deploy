@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Meetings | RISE{% endblock %}
+{% block breadcrumb %}Meetings{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'calendar' size=24 class_='page-title-ico' %}Meetings</h1>
+        <p class="sub">Schedule and track advisor–student meetings.</p>
+    </div>
+    <div class="actions">
+        <a class="btn" href="{% url 'meeting_create' %}">{% icon 'plus' size=15 %} Schedule Meeting</a>
+    </div>
+</div>
+
+<form method="get" class="filters">
+    <select name="status">
+        <option value="">All statuses</option>
+        {% for value, label in statuses %}
+        <option value="{{ value }}" {% if current_status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="btn-secondary">{% icon 'filter' size=15 %} Filter</button>
+</form>
+
+<div class="table-wrap">
+<table>
+    <thead>
+        <tr>
+            <th>Student</th>
+            <th>Purpose</th>
+            <th>Advisor</th>
+            <th>Scheduled</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for meeting in meetings %}
+        <tr>
+            <td><a class="link" href="{% url 'student_detail' meeting.student.pk %}"><strong>{{ meeting.student.full_name }}</strong></a></td>
+            <td>{{ meeting.purpose }}</td>
+            <td>{{ meeting.advisor.get_full_name|default:meeting.advisor.username|default:"—" }}</td>
+            <td>{{ meeting.scheduled_at|date:"M j, Y g:i A" }}</td>
+            <td><span class="badge badge-{% if meeting.status == 'SCHEDULED' %}neutral{% elif meeting.status == 'COMPLETED' %}low{% else %}high{% endif %}">{{ meeting.get_status_display }}</span></td>
+            <td><a class="btn btn-secondary btn-small" href="{% url 'meeting_update' meeting.pk %}">{% icon 'edit' size=14 %} Update</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="muted">No meetings scheduled.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+
+{% if is_paginated %}
+<div class="pagination">
+    {% if page_obj.has_previous %}<a href="?page=1">first</a><a href="?page={{ page_obj.previous_page_number }}">{% icon 'chev-left' size=14 %} prev</a>{% endif %}
+    <span class="current">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">next {% icon 'chev-right' size=14 %}</a><a href="?page={{ page_obj.paginator.num_pages }}">last</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

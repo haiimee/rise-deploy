@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Recommendation Roster | RISE{% endblock %}
+{% block breadcrumb %}Roster{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'roster' size=24 class_='page-title-ico' %}Guidance Recommendation Roster</h1>
+        <p class="sub">High-risk students and recommended next steps &mdash; SY {{ school_year }}</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'school_report' %}">{% icon 'report' size=15 %} School Report</a>
+        <button type="button" class="btn" onclick="window.print()">{% icon 'print' size=15 %} Print / Save PDF</button>
+    </div>
+</div>
+
+<div class="card">
+    <h2>RISE for Student Academic Performance Analysis</h2>
+    <p class="muted">Guimba Senior High School &middot; SY {{ school_year }} &middot; {{ total_high }} high-risk student(s)</p>
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>High-Risk Students</h2>
+        <span class="muted">{{ total_high }} in the latest prediction run</span>
+    </div>
+    <div class="filter-head">
+        {% icon 'filter' size=15 %} <span>Filters</span>
+        {% if filters.q or filters.strand or filters.section or filters.grade_level %}
+        <span class="filter-chips">
+            {% if filters.q %}<span class="filter-chip">Search: {{ filters.q }}</span>{% endif %}
+            {% if filters.grade_level %}<span class="filter-chip">Grade {{ filters.grade_level }}</span>{% endif %}
+            {% if filters.strand %}<span class="filter-chip">{{ filters.strand }}</span>{% endif %}
+            {% if filters.section %}<span class="filter-chip">{{ filters.section }}</span>{% endif %}
+        </span>
+        {% endif %}
+        <span class="filter-hint">Dropdowns update the table instantly</span>
+    </div>
+    <form method="get" class="filter-card filter-panel auto-filter">
+        <div class="filter-field filter-field-search">
+            <label for="roster-q">Search student</label>
+            <input id="roster-q" type="text" name="q" value="{{ filters.q }}" placeholder="Name or LRN...">
+        </div>
+        <div class="filter-field">
+            <label for="roster-grade">Grade level</label>
+            <select id="roster-grade" name="grade_level">
+                <option value="">All grades</option>
+                {% for value, label in grade_levels %}
+                <option value="{{ value }}" {% if filters.grade_level == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="roster-strand">Strand</label>
+            <select id="roster-strand" name="strand">
+                <option value="">All strands</option>
+                {% for value, label in strands %}
+                <option value="{{ value }}" {% if filters.strand == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="roster-section">Section</label>
+            <select id="roster-section" name="section">
+                <option value="">All sections</option>
+                {% for value in sections %}
+                <option value="{{ value }}" {% if filters.section == value %}selected{% endif %}>{{ value }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn">{% icon 'filter' size=15 %} Apply</button>
+            <a class="btn btn-secondary" href="{% url 'recommendation_roster' %}">Reset</a>
+        </div>
+    </form>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>LRN</th><th>Student</th><th>Grade / Strand</th><th>Section</th><th>Risk</th><th></th></tr>
+        </thead>
+        <tbody>
+        {% for pred in rows %}
+            <tr>
+                <td>{{ pred.student.lrn }}</td>
+                <td><strong>{{ pred.student.full_name }}</strong></td>
+                <td>Grade {{ pred.student.grade_level }} &middot; {{ pred.student.strand }}</td>
+                <td>{{ pred.student.section }}</td>
+                <td><span class="badge badge-high">{{ pred.risk_level }}</span> <strong>{{ pred.risk_score|floatformat:0 }}%</strong></td>
+                <td><a class="btn btn-secondary btn-small" href="{% url 'student_detail' pred.student.pk %}">{% icon 'eye' size=14 %} View</a></td>
+            </tr>
+        {% empty %}
+            <tr><td colspan="6" class="muted">No high-risk students match these filters.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% include "analytics/_pagination.html" %}
+</div>
+
+<div class="section">
+    <h2>Recommended Interventions (High Risk)</h2>
+    <div class="card">
+        <ul>
+        {% for key, label in recommendations %}
+            <li>{{ label }}</li>
+        {% endfor %}
+        </ul>
+        <p class="muted" style="margin-top:14px">Generated {% now "F j, Y H:i" %} by RISE &middot; for guidance and intervention purposes.</p>
+    </div>
+</div>
+{% endblock %}

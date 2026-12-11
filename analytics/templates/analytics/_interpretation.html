@@ -1,0 +1,20 @@
+{% load ui %}
+{% if interpretation %}
+<div class="interpretation interpretation-{{ interpretation.tone|default:'neutral' }}">
+    <div class="interpretation-top">
+        <span class="interpretation-tag">{% icon 'insights' size=14 %} Interpretation</span>
+        <strong class="interpretation-headline">{{ interpretation.headline }}</strong>
+    </div>
+    <p class="interpretation-detail">{{ interpretation.detail }}</p>
+    {% if interpretation.actions %}
+    <div class="interpretation-actions">
+        <span class="interpretation-actions-label">Next steps</span>
+        <ol>
+            {% for action in interpretation.actions %}
+            <li>{{ action }}</li>
+            {% endfor %}
+        </ol>
+    </div>
+    {% endif %}
+</div>
+{% endif %}

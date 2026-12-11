@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}How RISE Works | RISE{% endblock %}
+{% block breadcrumb %}How it works{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'help' size=24 class_='page-title-ico' %}How RISE Works</h1>
+        <p class="sub">Predictive Analytics for Student Academic Performance and Early Intervention</p>
+    </div>
+</div>
+
+<div class="section">
+    <div class="card">
+        <h2>{% icon 'upload' size=17 %} 1. Data Input</h2>
+        <p>Teachers enter each student's <strong>academic records</strong> (grades per subject per quarter) and
+        <strong>behavioral attributes</strong> (absences, tardiness, attendance rate, homework completion,
+        class participation, conduct grade). The school can also bulk-import or export students via CSV.</p>
+    </div>
+    <div class="card">
+        <h2>{% icon 'target' size=17 %} 2. Feature Engineering</h2>
+        <p>RISE derives the <strong>Grade Weighted Average (GWA)</strong> and the number of
+        <strong>failed subjects</strong> from each student's grades. These become inputs &mdash; along with the
+        behavioral attributes &mdash; to the prediction model.</p>
+    </div>
+    <div class="card">
+        <h2>{% icon 'brain' size=17 %} 3. Machine Learning Model</h2>
+        <p>RISE trains a <strong>Random Forest classifier</strong> (300 trees, depth-limited) to learn the
+        patterns of students who become at-risk. The model is evaluated with an 80/20 train-test split and
+        5-fold cross-validation, and the trained model is saved locally and reused for prediction.</p>
+    </div>
+    <div class="card">
+        <h2>{% icon 'trending-up' size=17 %} 4. Risk Prediction &amp; Thresholds</h2>
+        <p>For each student, the model outputs the <strong>probability of being at-risk</strong> and a
+        <strong>risk score</strong> (0&ndash;100). Students are grouped using color-coded levels so teachers
+        and guidance counselors can act quickly:</p>
+        <ul>
+            <li><span class="badge badge-high">High Risk</span> &mdash; score &ge; 70</li>
+            <li><span class="badge badge-moderate">Moderate Risk</span> &mdash; score &ge; 40 but below 70</li>
+            <li><span class="badge badge-low">Low Risk</span> &mdash; score below 40</li>
+        </ul>
+    </div>
+    <div class="card">
+        <h2>{% icon 'interventions' size=17 %} 5. Early Intervention</h2>
+        <p>RISE suggests <strong>recommended next steps</strong> for each risk level (tutoring, counseling,
+        parent conferences, or academic support). Guidance counselors and teachers record interventions and
+        track their progress. The <strong>Insights page</strong> compares risk scores before and after
+        interventions to measure effectiveness.</p>
+    </div>
+    <div class="card">
+        <h2>{% icon 'users' size=17 %} 6. Roles &amp; Access</h2>
+        <p><strong>Administrators</strong> manage users and view the activity log. <strong>Teachers</strong> and
+        <strong>guidance counselors</strong> manage students, academics, and interventions. <strong>Parents</strong>
+        see only their own child's performance, and <strong>students</strong> see only their own dashboard.</p>
+    </div>
+    <div class="card">
+        <h2>{% icon 'school' size=17 %} Technology</h2>
+        <p>Built with <strong>Django</strong> (Python), a SQLite database, and <strong>scikit-learn</strong>,
+        with pandas and NumPy for data handling. The interface is fully self-contained &mdash; no external
+        CDNs &mdash; so it runs offline in the school environment.</p>
+        <p class="muted">Note: model accuracy depends on data quality. The demo model was trained on
+        synthetic data (99%+ accuracy); retraining on real school records is recommended via
+        <code>python manage.py train_model --csv</code> or the Retrain page.</p>
+    </div>
+</div>
+{% endblock %}

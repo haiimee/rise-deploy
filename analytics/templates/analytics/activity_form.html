@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}New Activity | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'activity_list' %}">Activities</a><span class="crumb-sep">/</span>New{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'notes' size=24 class_='page-title-ico' %}New Activity</h1>
+        <p class="sub">Create one activity for a section. Every student in that section is marked <strong>Missing</strong> until you record their submission.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'activity_list' %}">{% icon 'arrow-left' size=15 %} Back</a>
+    </div>
+</div>
+<form method="post" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <p class="muted form-hint">Only students you are allowed to see are added to the activity.</p>
+    <div class="actions">
+        <button type="submit" class="btn">{% icon 'check' size=15 %} Create Activity</button>
+        <a class="btn btn-secondary" href="{% url 'activity_list' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

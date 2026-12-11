@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Data Consent | RISE{% endblock %}
+{% block breadcrumb %}Consent{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'consent' size=24 class_='page-title-ico' %}Parental Data Consent</h1>
+        <p class="sub">Review and update consent for your child&rsquo;s academic data to be used for risk monitoring.</p>
+    </div>
+</div>
+
+{% if messages %}
+<div class="section">
+    {% for message in messages %}
+    <div class="alert alert-success">{% icon 'check' size=17 %}{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if not students %}
+<div class="empty">No students are linked to your account yet. Please contact the school office.</div>
+{% else %}
+
+{% for child in students %}
+<div class="card" style="margin-bottom:16px">
+    <h2>{{ child.full_name }} <span class="muted">({{ child.strand }} &middot; {{ child.grade_level }})</span></h2>
+    {% with consent=child.consent %}
+    {% if consent %}
+        <p class="sub">Status: <span class="badge badge-{% if consent.is_consented %}low{% else %}high{% endif %}">{{ consent.display_state }}</span>{% if consent.agreed_at %} &middot; {{ consent.agreed_at|date:"M j, Y" }}{% endif %}</p>
+        {% if consent.scope %}<p class="muted">{{ consent.scope }}</p>{% endif %}
+    {% else %}
+        <p class="sub">Status: <span class="badge badge-high">No consent on record</span></p>
+    {% endif %}
+    <form method="post" id="consent-form-{{ child.pk }}" class="form-card" style="margin-top:12px">
+        {% csrf_token %}
+        <input type="hidden" name="student" value="{{ child.pk }}">
+        {{ child.consent_form.as_p }}
+        <div class="actions">
+            <button type="submit" class="btn">{% icon 'consent' size=15 %} Save consent</button>
+        </div>
+    </form>
+    {% endwith %}
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

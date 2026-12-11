@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Add Grade | RISE{% endblock %}
+{% block breadcrumb %}Add Grade{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'edit' size=24 class_='page-title-ico' %}Add Grade</h1>
+    </div>
+</div>
+<form method="post" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="actions">
+        <button type="submit" class="btn">{% icon 'check' size=15 %} Save Grade</button>
+        <a class="btn btn-secondary" href="{% url 'student_list' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

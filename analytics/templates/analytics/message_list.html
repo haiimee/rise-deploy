@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Messages | RISE{% endblock %}
+{% block breadcrumb %}Messages{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'messages' size=24 class_='page-title-ico' %}Messages</h1>
+        <p class="sub">{% if unread_count %}{{ unread_count }} unread{% else %}No unread messages{% endif %}</p>
+    </div>
+    <div class="actions">
+        <a class="btn" href="{% url 'message_create' %}">{% icon 'send' size=15 %} Compose</a>
+    </div>
+</div>
+
+{% for message in messages %}
+<a class="notice {% if message.recipient == user and not message.is_read %}notice-unread{% endif %}" href="{% url 'message_detail' message.pk %}">
+    <span class="notice-ico">{% icon 'messages' size=18 %}</span>
+    <span class="notice-body">
+        <strong>{{ message.subject }}</strong>
+        <span>
+            {% if message.sender == user %}
+                To: {{ message.recipient.get_full_name|default:message.recipient.username }}
+            {% else %}
+                From: {{ message.sender.get_full_name|default:message.sender.username }}
+            {% endif %}
+            {% if message.student %}&middot; {{ message.student.full_name }}{% endif %}
+        </span>
+        <small>{{ message.created_at|timesince }} ago</small>
+    </span>
+    {% if message.recipient == user and not message.is_read %}<span class="notice-dot"></span>{% endif %}
+</a>
+{% empty %}
+<div class="empty">{% icon 'messages' size=22 %} No messages.</div>
+{% endfor %}
+
+{% if is_paginated %}
+<div class="pagination">
+    {% if page_obj.has_previous %}<a href="?page=1">first</a><a href="?page={{ page_obj.previous_page_number }}">{% icon 'chev-left' size=14 %} prev</a>{% endif %}
+    <span class="current">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">next {% icon 'chev-right' size=14 %}</a><a href="?page={{ page_obj.paginator.num_pages }}">last</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

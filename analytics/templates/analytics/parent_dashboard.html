@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}My Children | RISE{% endblock %}
+{% block breadcrumb %}My Children{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'students' size=24 class_='page-title-ico' %}My Children</h1>
+        <p class="sub">Performance scores and risk insights visible only for your children.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'consent' %}">{% icon 'consent' size=15 %} Data Consent</a>
+        <a class="btn" href="{% url 'message_create' %}">{% icon 'send' size=15 %} Contact Teacher</a>
+    </div>
+</div>
+
+{% if guardian is None %}
+<div class="card"><p class="muted">No guardian profile is linked to this account yet. Please see the administrator.</p></div>
+{% elif student_rows %}
+<div class="table-wrap">
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Grade / Strand</th>
+            <th>Section</th>
+            <th>Risk Level</th>
+            <th>Consent</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in student_rows %}
+        <tr>
+            <td><strong>{{ row.student.full_name }}</strong></td>
+            <td>Grade {{ row.student.grade_level }} &middot; {{ row.student.strand }}</td>
+            <td>{{ row.student.section }}</td>
+            <td>
+                {% if row.prediction %}
+                <span class="badge badge-{{ row.prediction.risk_level|lower }}">{{ row.prediction.risk_level }}</span>
+                {% else %}
+                <span class="badge badge-neutral">No prediction</span>
+                {% endif %}
+            </td>
+            <td>
+                {% if row.consent %}
+                <span class="badge badge-{% if row.consent.is_consented %}low{% else %}high{% endif %}">{{ row.consent.display_state }}</span>
+                {% else %}
+                <span class="badge badge-high">No consent</span>
+                {% endif %}
+            </td>
+            <td>
+                <div class="actions">
+                    <a class="btn btn-secondary btn-small" href="{% url 'student_detail' row.student.pk %}">{% icon 'eye' size=14 %} View</a>
+                    <a class="btn btn-secondary btn-small" href="{% url 'report_card' row.student.pk %}">{% icon 'report' size=14 %} Report Card</a>
+                </div>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<div class="card"><p class="muted">No students are linked to this guardian account yet.</p></div>
+{% endif %}
+{% endblock %}

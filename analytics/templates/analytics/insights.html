@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Insights | RISE{% endblock %}
+{% block breadcrumb %}Insights{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'insights' size=24 class_='page-title-ico' %}Insights</h1>
+        <p class="sub">Analytics across the school &mdash; SY {{ school_year }}</p>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>Risk by Strand &amp; Section</h2>
+        <span class="muted">Highest high-risk counts first</span>
+    </div>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr>
+                <th>Grade</th>
+                <th>Strand</th>
+                <th>Section</th>
+                <th>High</th>
+                <th>Moderate</th>
+                <th>Low</th>
+                <th>Total</th>
+                <th>At-risk rate</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in sections %}
+            <tr>
+                <td>{{ row.student__grade_level }}</td>
+                <td>{{ row.student__strand }}</td>
+                <td>{{ row.student__section }}</td>
+                <td><span class="badge badge-high">{{ row.high }}</span></td>
+                <td><span class="badge badge-moderate">{{ row.moderate }}</span></td>
+                <td><span class="badge badge-low">{{ row.low }}</span></td>
+                <td>{{ row.total }}</td>
+                <td>{{ row.at_risk_rate }}%</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="8" class="muted">No predictions yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% include "analytics/_interpretation.html" with interpretation=section_interpretation %}
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>Weakest Subjects (Most Students at Risk)</h2>
+        <span class="muted">Bar = share of students at risk (HIGH + MODERATE) &middot; not just the lowest average grade</span>
+    </div>
+    {% if can_view_subject_insight and weakest_subject %}
+    <a class="subject-focus" href="{% url 'subject_overview' weakest_subject.subject %}">
+        <span class="subject-focus-copy">
+            <span class="subject-focus-label">Subject with most students at risk</span>
+            <strong class="subject-focus-name">{{ weakest_subject.subject }}</strong>
+            <span class="muted">{{ weakest_subject.at_risk_count }} of {{ weakest_subject.student_count }} students at risk
+                &middot; {{ weakest_subject.high_count }} HIGH &middot; {{ weakest_subject.moderate_count }} MODERATE
+                &middot; average grade {{ weakest_subject.avg_grade }}</span>
+        </span>
+        <span class="btn btn-secondary btn-small">Open subject overview &rarr;</span>
+    </a>
+    {% endif %}
+    <div class="table-wrap">
+    <table class="subject-risk-table">
+        <thead>
+            <tr>
+                <th>Subject</th>
+                <th>At-risk students</th>
+                <th>HIGH</th>
+                <th>MODERATE</th>
+                <th>LOW</th>
+                <th>Total</th>
+                <th>Avg. grade</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in subjects %}
+            <tr {% if forloop.first %}class="subject-risk-top"{% endif %}>
+                <td>
+                    <a class="subject-link" href="{% url 'subject_overview' row.subject %}">{{ row.subject }}</a>
+                    {% if forloop.first %}<span class="subject-top-tag">Most at risk</span>{% endif %}
+                </td>
+                <td>
+                    <div class="subject-meter">
+                        <div class="subject-meter-track">
+                            <div class="subject-meter-fill" style="width: {{ row.at_risk_rate }}%;"></div>
+                        </div>
+                        <span class="subject-meter-text"><strong>{{ row.at_risk_count }}</strong> <span class="muted">/ {{ row.student_count }} &middot; {{ row.at_risk_rate }}%</span></span>
+                    </div>
+                </td>
+                <td><span class="badge badge-high">{{ row.high_count }}</span></td>
+                <td><span class="badge badge-moderate">{{ row.moderate_count }}</span></td>
+                <td><span class="badge badge-low">{{ row.low_count }}</span></td>
+                <td>{{ row.student_count }}</td>
+                <td>{{ row.avg_grade }}</td>
+                <td><a class="btn btn-secondary btn-small" href="{% url 'subject_overview' row.subject %}">View</a></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="8" class="muted">No grade records yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% include "analytics/_interpretation.html" with interpretation=subject_interpretation %}
+</div>
+{% endblock %}

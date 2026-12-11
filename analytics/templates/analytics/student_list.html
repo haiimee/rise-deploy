@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}My Students | RISE{% endblock %}
+{% block breadcrumb %}My Students{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'students' size=24 class_='page-title-ico' %}My Students</h1>
+        <p class="sub">Search, filter, and sort your students by risk level.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'student_import' %}">{% icon 'upload' size=15 %} Import CSV</a>
+        <a class="btn btn-secondary" href="{% url 'student_export' %}">{% icon 'download' size=15 %} Export CSV</a>
+        <a class="btn" href="{% url 'student_create' %}">{% icon 'plus' size=15 %} Add Student</a>
+    </div>
+</div>
+
+<div class="filter-card">
+    <div class="filter-head">
+        {% icon 'filter' size=15 %} <span>Filters</span>
+        {% if filters.q or filters.grade_level or filters.strand or filters.section %}
+        <span class="filter-chips">
+            {% if filters.q %}<span class="filter-chip">Search: {{ filters.q }}</span>{% endif %}
+            {% if filters.grade_level %}<span class="filter-chip">Grade {{ filters.grade_level }}</span>{% endif %}
+            {% if filters.strand %}<span class="filter-chip">{{ filters.strand }}</span>{% endif %}
+            {% if filters.section %}<span class="filter-chip">{{ filters.section }}</span>{% endif %}
+        </span>
+        {% endif %}
+        <span class="filter-hint">Dropdowns update the table instantly</span>
+    </div>
+    <form method="get" class="filter-panel auto-filter">
+        <div class="filter-field filter-field-search">
+            <label for="student-q">Search student</label>
+            <input id="student-q" type="text" name="q" value="{{ filters.q }}" placeholder="Name or LRN...">
+        </div>
+        <div class="filter-field">
+            <label for="student-grade">Grade level</label>
+            <select id="student-grade" name="grade_level">
+                <option value="">All grades</option>
+                {% for value, label in grade_levels %}
+                <option value="{{ value }}" {% if filters.grade_level == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="student-strand">Strand</label>
+            <select id="student-strand" name="strand">
+                <option value="">All strands</option>
+                {% for value, label in strands %}
+                <option value="{{ value }}" {% if filters.strand == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="student-section">Section</label>
+            <select id="student-section" name="section">
+                <option value="">All sections</option>
+                {% for value in sections %}
+                <option value="{{ value }}" {% if filters.section == value %}selected{% endif %}>{{ value }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn">{% icon 'filter' size=15 %} Apply</button>
+            <a class="btn btn-secondary" href="{% url 'student_list' %}">Reset</a>
+        </div>
+    </form>
+    <div class="filter-sort-row">
+        <span class="risk-sort-label">Sort by risk</span>
+        <a class="btn btn-secondary btn-small {% if sort == 'risk' and order == 'desc' %}active{% endif %}" href="{{ risk_sort_links.high_low }}">High &rarr; Low</a>
+        <a class="btn btn-secondary btn-small {% if sort == 'risk' and order == 'asc' %}active{% endif %}" href="{{ risk_sort_links.low_high }}">Low &rarr; High</a>
+        {% if sort == 'risk' %}
+        <span class="muted">Currently showing {{ order_label }}</span>
+        {% endif %}
+    </div>
+</div>
+
+<div class="table-wrap">
+<table>
+    <thead>
+        <tr>
+            <th><a class="sortable {% if sort == 'lrn' %}sorted{% endif %}" href="{{ sort_links.lrn }}">LRN{% if sort == 'lrn' %}<span class="sort-arrow">{{ sort_arrow }}</span>{% endif %}</a></th>
+            <th><a class="sortable {% if sort == 'name' %}sorted{% endif %}" href="{{ sort_links.name }}">Name{% if sort == 'name' %}<span class="sort-arrow">{{ sort_arrow }}</span>{% endif %}</a></th>
+            <th><a class="sortable {% if sort == 'strand' %}sorted{% endif %}" href="{{ sort_links.strand }}">Grade / Strand{% if sort == 'strand' %}<span class="sort-arrow">{{ sort_arrow }}</span>{% endif %}</a></th>
+            <th>Section</th>
+            <th><a class="sortable {% if sort == 'risk' %}sorted{% endif %}" href="{{ sort_links.risk }}">Risk Level{% if sort == 'risk' %}<span class="sort-arrow">{{ sort_arrow }}</span>{% endif %}</a></th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in student_rows %}
+        <tr>
+            <td>{{ row.student.lrn }}</td>
+            <td><strong>{{ row.student.full_name }}</strong></td>
+            <td>Grade {{ row.student.grade_level }} &middot; {{ row.student.strand }}</td>
+            <td>{{ row.student.section }}</td>
+            <td>
+                {% if row.prediction %}
+                    <span class="badge badge-{{ row.prediction.risk_level|lower }}">{{ row.prediction.risk_level }}</span>
+                {% else %}
+                    <span class="badge badge-neutral">No prediction</span>
+                {% endif %}
+            </td>
+            <td><a class="btn btn-secondary btn-small" href="{% url 'student_detail' row.student.pk %}">{% icon 'eye' size=14 %} View</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="muted">No students found.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+
+{% include "analytics/_pagination.html" %}
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}User Management | RISE{% endblock %}
+{% block breadcrumb %}Users{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'users' size=24 class_='page-title-ico' %}Users</h1>
+        <p class="sub">Create accounts for teachers, guidance counselors, parents, and students.</p>
+    </div>
+    <div class="actions">
+        <a class="btn" href="{% url 'user_create' %}">{% icon 'plus' size=15 %} New User</a>
+    </div>
+</div>
+
+<div class="table-wrap">
+<table>
+    <thead>
+        <tr><th>Username</th><th>Name</th><th>Role</th><th>Active</th></tr>
+    </thead>
+    <tbody>
+        {% for user in users %}
+        <tr>
+            <td>{{ user.username }}</td>
+            <td>{{ user.get_full_name|default:"—" }}</td>
+            <td><span class="badge badge-neutral">{{ user.get_role_display }}</span></td>
+            <td>{% if user.is_active %}<span class="badge badge-low">Yes</span>{% else %}<span class="badge badge-high">No</span>{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="muted">No users found.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+
+{% if is_paginated %}
+<div class="pagination">
+    {% if page_obj.has_previous %}<a href="?page=1">first</a><a href="?page={{ page_obj.previous_page_number }}">{% icon 'chev-left' size=14 %} prev</a>{% endif %}
+    <span class="current">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">next {% icon 'chev-right' size=14 %}</a><a href="?page={{ page_obj.paginator.num_pages }}">last</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{% if object %}Update Meeting{% else %}Schedule Meeting{% endif %} | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'meeting_list' %}">Meetings</a><span class="crumb-sep">/</span>{% if object %}Update{% else %}Schedule{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'calendar' size=24 class_='page-title-ico' %}{% if object %}Update Meeting{% else %}Schedule Meeting{% endif %}</h1>
+    </div>
+</div>
+<form method="post" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="actions">
+        <button type="submit" class="btn">{% icon 'check' size=15 %} Save</button>
+        <a class="btn btn-secondary" href="{% url 'meeting_list' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

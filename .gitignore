@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.env
+.venv/
+venv/
+ENV/
+
+# Django
+*.log
+logs/
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
+
+# ML artifacts are committed in this deploy copy so the app works immediately.
+# Retrain with: python manage.py train_model
+
+# Local safety backups
+backup/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/

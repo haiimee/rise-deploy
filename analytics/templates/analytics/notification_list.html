@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Notifications | RISE{% endblock %}
+{% block breadcrumb %}Notifications{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'bell' size=24 class_='page-title-ico' %}Notifications</h1>
+        <p class="sub">{% if unread_count %}{{ unread_count }} unread notification{{ unread_count|pluralize }}{% else %}You're all caught up.{% endif %}</p>
+    </div>
+    <div class="actions">
+        {% if unread_count %}
+        <a class="btn btn-secondary" href="{% url 'notification_read_all' %}">{% icon 'check' size=15 %} Mark all read</a>
+        {% endif %}
+    </div>
+</div>
+
+{% for notification in notifications %}
+<a class="notice {% if not notification.is_read %}notice-unread{% endif %}" href="{% if not notification.is_read %}{% url 'notification_read' notification.pk %}{% elif notification.link %}{{ notification.link }}{% else %}{% url 'notifications' %}{% endif %}">
+    <span class="notice-ico">
+        {% if notification.kind == 'RISK' %}{% icon 'alert' size=18 %}{% elif notification.kind == 'MEETING' %}{% icon 'calendar' size=18 %}{% elif notification.kind == 'ESCALATION' %}{% icon 'escalation' size=18 %}{% elif notification.kind == 'MESSAGE' %}{% icon 'messages' size=18 %}{% elif notification.kind == 'CONSENT' %}{% icon 'consent' size=18 %}{% elif notification.kind == 'INTERVENTION' %}{% icon 'interventions' size=18 %}{% else %}{% icon 'info' size=18 %}{% endif %}
+    </span>
+    <span class="notice-body">
+        <strong>{{ notification.title }}</strong>
+        {% if notification.message %}<span>{{ notification.message }}</span>{% endif %}
+        <small>{{ notification.kind|title }} &middot; {{ notification.created_at|timesince }} ago</small>
+    </span>
+    {% if not notification.is_read %}<span class="notice-dot"></span>{% endif %}
+</a>
+{% empty %}
+<div class="empty">{% icon 'bell' size=22 %} No notifications yet.</div>
+{% endfor %}
+
+{% if is_paginated %}
+<div class="pagination">
+    {% if page_obj.has_previous %}<a href="?page=1">first</a><a href="?page={{ page_obj.previous_page_number }}">{% icon 'chev-left' size=14 %} prev</a>{% endif %}
+    <span class="current">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">next {% icon 'chev-right' size=14 %}</a><a href="?page={{ page_obj.paginator.num_pages }}">last</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

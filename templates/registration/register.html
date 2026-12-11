@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Create account | RISE{% endblock %}
+{% block body_class %}login-page auth-page register-page{% endblock %}
+{% block body %}
+<div class="auth-shell">
+    {% include "registration/_auth_brand.html" %}
+
+    <main class="auth-main">
+        <div class="auth-panel auth-panel-wide">
+            <div class="auth-panel-head">
+                <p class="auth-eyebrow">Join RISE</p>
+                <h1>Create your account</h1>
+                <p class="auth-panel-sub">Students and parents can sign up here. Teacher and administrator accounts are issued by the school.</p>
+            </div>
+
+            {% if form.non_field_errors %}
+            <p class="error" role="alert">{% icon 'alert' size=15 %} {{ form.non_field_errors.0 }}</p>
+            {% endif %}
+
+            <p class="login-note">Sign in with your email. Your username is created automatically from your name.</p>
+
+            <form method="post" action="{% url 'register' %}" class="auth-form register-form">
+                {% csrf_token %}
+
+                <div class="auth-name-grid">
+                    <div class="auth-field">
+                        <label for="{{ form.first_name.id_for_label }}">First name</label>
+                        <div class="login-field">
+                            <span class="login-field-ico">{% icon 'user' size=16 %}</span>
+                            <input type="text" name="{{ form.first_name.html_name }}" id="{{ form.first_name.id_for_label }}"
+                                   value="{{ form.first_name.value|default:'' }}" placeholder="First"
+                                   autofocus autocomplete="given-name" required>
+                        </div>
+                        {% for error in form.first_name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+
+                    <div class="auth-field">
+                        <label for="{{ form.last_name.id_for_label }}">Last name</label>
+                        <div class="login-field">
+                            <span class="login-field-ico">{% icon 'user' size=16 %}</span>
+                            <input type="text" name="{{ form.last_name.html_name }}" id="{{ form.last_name.id_for_label }}"
+                                   value="{{ form.last_name.value|default:'' }}" placeholder="Last"
+                                   autocomplete="family-name" required>
+                        </div>
+                        {% for error in form.last_name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+
+                    <div class="auth-field field-middle">
+                        <label for="{{ form.middle_name.id_for_label }}">Middle name <span class="muted">(optional)</span></label>
+                        <div class="login-field">
+                            <span class="login-field-ico">{% icon 'user' size=16 %}</span>
+                            <input type="text" name="{{ form.middle_name.html_name }}" id="{{ form.middle_name.id_for_label }}"
+                                   value="{{ form.middle_name.value|default:'' }}" placeholder="Middle name"
+                                   autocomplete="additional-name">
+                        </div>
+                        {% for error in form.middle_name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+                </div>
+
+                <div class="auth-field">
+                    <label for="{{ form.email.id_for_label }}">Email</label>
+                    <div class="login-field">
+                        <span class="login-field-ico">{% icon 'info' size=16 %}</span>
+                        <input type="email" name="{{ form.email.html_name }}" id="{{ form.email.id_for_label }}"
+                               value="{{ form.email.value|default:'' }}" placeholder="you@example.com"
+                               autocomplete="email" required>
+                    </div>
+                    <p class="auth-hint field-hint">This will be your sign-in address.</p>
+                    {% for error in form.email.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                </div>
+
+                <div class="auth-field">
+                    <fieldset class="role-picker">
+                        <legend>{{ form.role.label }}</legend>
+                        <div class="role-options">
+                            {% for value, label in form.role.field.choices %}
+                            <label class="role-option">
+                                <input type="radio" name="{{ form.role.html_name }}" value="{{ value }}"
+                                       {% if form.role.value|default:"STUDENT" == value %}checked{% endif %}>
+                                <span class="role-pill">
+                                    {% if value == 'STUDENT' %}{% icon 'user' size=15 %}{% else %}{% icon 'users' size=15 %}{% endif %}
+                                    {{ label }}
+                                </span>
+                            </label>
+                            {% endfor %}
+                        </div>
+                    </fieldset>
+                    {% for error in form.role.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                </div>
+
+                <div class="auth-name-grid auth-password-grid">
+                    <div class="auth-field">
+                        <label for="{{ form.password1.id_for_label }}">Password</label>
+                        <div class="login-field">
+                            <span class="login-field-ico">{% icon 'lock' size=16 %}</span>
+                            <input type="password" name="{{ form.password1.html_name }}" id="{{ form.password1.id_for_label }}"
+                                   placeholder="At least 8 characters" autocomplete="new-password"
+                                   minlength="8" aria-describedby="password1-help" required>
+                            <button type="button" class="password-toggle"
+                                    data-target="{{ form.password1.id_for_label }},{{ form.password2.id_for_label }}"
+                                    aria-label="Show password" aria-pressed="false">{% icon 'eye' size=15 %}</button>
+                        </div>
+                        <p class="auth-hint" id="password1-help">At least 8 characters. Avoid your name or email.</p>
+                        {% for error in form.password1.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+
+                    <div class="auth-field">
+                        <label for="{{ form.password2.id_for_label }}">Confirm password</label>
+                        <div class="login-field">
+                            <span class="login-field-ico">{% icon 'lock' size=16 %}</span>
+                            <input type="password" name="{{ form.password2.html_name }}" id="{{ form.password2.id_for_label }}"
+                                   placeholder="Repeat your password" autocomplete="new-password"
+                                   minlength="8" required>
+                        </div>
+                        {% for error in form.password2.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-accent btn-block auth-submit">Create account {% icon 'arrow-right' size=16 %}</button>
+            </form>
+
+            <div class="auth-links">
+                <a href="{% url 'login' %}">{% icon 'arrow-left' size=14 %} Already registered? Sign in</a>
+                <a href="{% url 'home' %}">{% icon 'arrow-left' size=14 %} Back to home</a>
+            </div>
+        </div>
+    </main>
+</div>
+<script>
+(function () {
+    var eye = '<svg class="icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+    var eyeOff = '<svg class="icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+    document.querySelectorAll('.password-toggle').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            // One toggle can reveal several fields (password + confirm).
+            var inputs = (btn.getAttribute('data-target') || '')
+                .split(',').map(function (id) { return document.getElementById(id.trim()); })
+                .filter(Boolean);
+            if (!inputs.length) { return; }
+            var show = inputs.some(function (input) { return input.type === 'password'; });
+            inputs.forEach(function (input) { input.type = show ? 'text' : 'password'; });
+            btn.innerHTML = show ? eyeOff : eye;
+            btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+            btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        });
+    });
+})();
+</script>
+{% endblock body %}

@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Report: {{ student.full_name }} | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'student_list' %}">My Students</a><span class="crumb-sep">/</span><a href="{% url 'student_detail' student.pk %}">{{ student.full_name }}</a><span class="crumb-sep">/</span>Report{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'report' size=24 class_='page-title-ico' %}Student Report &mdash; {{ student.full_name }}</h1>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'student_detail' student.pk %}">{% icon 'arrow-left' size=15 %} Back</a>
+        <button type="button" class="btn" onclick="window.print()">{% icon 'print' size=15 %} Print / Save PDF</button>
+    </div>
+</div>
+
+<div class="card">
+    <div class="report-head">
+        <h2>RISE for Student Academic Performance Analysis</h2>
+        <p class="muted">Guimba Senior High School &middot; SY {{ student.school_year }}</p>
+    </div>
+    <dl class="detail-list">
+        <dt>LRN</dt><dd>{{ student.lrn }}</dd>
+        <dt>Student</dt><dd>{{ student.full_name }}, {{ student.get_sex_display }}</dd>
+        <dt>Grade &amp; Strand</dt><dd>Grade {{ student.grade_level }} &middot; {{ student.strand }} &middot; {{ student.section }} &middot; {{ student.get_enrollment_status_display }}</dd>
+        <dt>Birth date</dt><dd>{{ student.birth_date|date:"F j, Y" }}</dd>
+        {% if latest_prediction %}
+        <dt>Latest risk assessment</dt>
+        <dd>
+            <span class="badge badge-{{ latest_prediction.get_risk_level_display|lower }}">{{ latest_prediction.get_risk_level_display }}</span>
+            risk score {{ latest_prediction.risk_score }}% &middot; model v{{ latest_prediction.model_version }} &middot; {{ latest_prediction.predicted_at|date:"F j, Y" }}
+        </dd>
+        {% endif %}
+    </dl>
+</div>
+
+<div class="card">
+    <h2>Grades ({{ student.school_year }})</h2>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>Subject</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th></tr>
+        </thead>
+        <tbody>
+            {% for subject, grades in grades_by_subject.items %}
+            <tr>
+                <td>{{ subject }}</td>
+                {% for g in grades %}
+                <td>{{ g|default:"—" }}</td>
+                {% endfor %}
+            </tr>
+            {% empty %}
+            <tr><td colspan="5" class="muted">No grades recorded.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</div>
+
+{% if attributes %}
+<div class="card">
+    <h2>Behavioral Attributes ({{ attributes.term }})</h2>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>Absences</th><th>Tardiness</th><th>Attendance</th><th>Homework</th><th>Participation</th><th>Conduct</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>{{ attributes.absences }}</td>
+                <td>{{ attributes.tardiness }}</td>
+                <td>{{ attributes.attendance_rate }}%</td>
+                <td>{{ attributes.homework_completion }}%</td>
+                <td>{{ attributes.participation }}%</td>
+                <td>{{ attributes.conduct_grade }}</td>
+            </tr>
+        </tbody>
+    </table>
+    </div>
+</div>
+{% endif %}
+
+{% if risk_trend %}
+<div class="card">
+    <h2>Risk Score Trend</h2>
+    <div class="sparkline">
+        {% for point in risk_trend %}
+        <div class="spark-col">
+            <div class="spark-bar bar-{{ point.level|lower }}" style="height: {{ point.score }}%;"></div>
+        </div>
+        {% endfor %}
+    </div>
+    <p class="muted">Chronological risk score ({{ risk_trend|length }} prediction{{ risk_trend|length|pluralize }}, oldest to newest).</p>
+</div>
+{% endif %}
+
+<div class="card">
+    <h2>Interventions</h2>
+    {% if interventions %}
+    <ul>
+        {% for iv in interventions %}
+        <li><strong>{{ iv.get_intervention_type_display }}</strong> &middot; {{ iv.get_status_display }} (started {{ iv.start_date|date:"M j, Y" }})</li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">None recorded.</p>
+    {% endif %}
+
+    <h2 style="margin-top:16px">Recommended Next Steps</h2>
+    <ul>
+        {% for key, label in recommendations %}
+        <li>{{ label }}</li>
+        {% empty %}
+        <li class="muted">No recommendation available.</li>
+        {% endfor %}
+    </ul>
+</div>
+
+<div class="card">
+    <h2>Prediction History</h2>
+    <div class="table-wrap">
+    <table>
+        <thead>
+            <tr><th>SY / Term</th><th>Risk</th><th>Score</th><th>Date</th></tr>
+        </thead>
+        <tbody>
+            {% for pred in predictions %}
+            <tr>
+                <td>{{ pred.school_year }} {{ pred.term }}</td>
+                <td><span class="badge badge-{{ pred.risk_level|lower }}">{{ pred.get_risk_level_display }}</span></td>
+                <td>{{ pred.risk_score }}%</td>
+                <td>{{ pred.predicted_at|date:"M j, Y H:i" }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="muted">No predictions yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <p class="muted" style="margin-top:14px">Generated {% now "F j, Y H:i" %} by RISE &middot; AI-assisted risk assessment &mdash; for guidance and intervention purposes.</p>
+</div>
+{% endblock %}

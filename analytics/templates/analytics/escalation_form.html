@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{% if object %}Update Escalation{% else %}Raise Escalation{% endif %} | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'escalation_list' %}">Escalations</a><span class="crumb-sep">/</span>{% if object %}Update{% else %}Raise{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'escalation' size=24 class_='page-title-ico' %}{% if object %}Update Escalation{% else %}Raise Escalation{% endif %}</h1>
+        {% if object %}
+        <p class="sub">Status: <span class="badge badge-{% if object.status == 'OPEN' %}high{% elif object.status == 'IN_REVIEW' %}moderate{% else %}low{% endif %}">{{ object.get_status_display }}</span></p>
+        {% endif %}
+    </div>
+</div>
+<form method="post" class="form-card">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="actions">
+        <button type="submit" class="btn">{% icon 'check' size=15 %} Save</button>
+        <a class="btn btn-secondary" href="{% url 'escalation_list' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

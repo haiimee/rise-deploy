@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Escalations | RISE{% endblock %}
+{% block breadcrumb %}Escalations{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'escalation' size=24 class_='page-title-ico' %}Escalations</h1>
+        <p class="sub">Raise and manage cases that need attention beyond the classroom.</p>
+    </div>
+    <div class="actions">
+        <a class="btn" href="{% url 'escalation_create' %}">{% icon 'plus' size=15 %} Raise Escalation</a>
+    </div>
+</div>
+
+<form method="get" class="filters">
+    <select name="status">
+        <option value="">All statuses</option>
+        {% for value, label in statuses %}
+        <option value="{{ value }}" {% if current_status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit" class="btn-secondary">{% icon 'filter' size=15 %} Filter</button>
+</form>
+
+<div class="table-wrap">
+<table>
+    <thead>
+        <tr>
+            <th>Student</th>
+            <th>Raised by</th>
+            <th>Reason</th>
+            <th>Status</th>
+            <th>Raised</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in escalations %}
+        <tr>
+            <td><a class="link" href="{% url 'student_detail' item.student.pk %}"><strong>{{ item.student.full_name }}</strong></a></td>
+            <td>{{ item.raised_by.get_full_name|default:item.raised_by.username|default:"—" }}</td>
+            <td class="col-max">{{ item.reason|truncatechars:80 }}</td>
+            <td><span class="badge badge-{% if item.status == 'OPEN' %}high{% elif item.status == 'IN_REVIEW' %}moderate{% else %}low{% endif %}">{{ item.get_status_display }}</span></td>
+            <td>{{ item.created_at|date:"M j, Y" }}</td>
+            <td><a class="btn btn-secondary btn-small" href="{% url 'escalation_update' item.pk %}">{% icon 'edit' size=14 %} Update</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="muted">No escalations raised.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+
+{% if is_paginated %}
+<div class="pagination">
+    {% if page_obj.has_previous %}<a href="?page=1">first</a><a href="?page={{ page_obj.previous_page_number }}">{% icon 'chev-left' size=14 %} prev</a>{% endif %}
+    <span class="current">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">next {% icon 'chev-right' size=14 %}</a><a href="?page={{ page_obj.paginator.num_pages }}">last</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

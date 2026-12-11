@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Interventions | RISE{% endblock %}
+{% block breadcrumb %}Interventions{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'interventions' size=24 class_='page-title-ico' %}Interventions</h1>
+        <p class="sub">Track tutoring, counseling, and parent conferences per student.</p>
+    </div>
+    <div class="actions">
+        <a class="btn" href="{% url 'intervention_create' %}">{% icon 'plus' size=15 %} New Intervention</a>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>Intervention Effectiveness</h2>
+        <span class="muted">Risk score before vs. after</span>
+    </div>
+    <div class="filter-head">
+        {% icon 'filter' size=15 %} <span>Filter by status</span>
+        {% if current_status %}<span class="filter-chips"><span class="filter-chip">{{ current_status }}</span></span>{% endif %}
+    </div>
+    <form method="get" class="filter-card filter-panel filter-panel-compact">
+        <div class="filter-field">
+            <label for="eff-status">Filter by status</label>
+            <select id="eff-status" name="status">
+                <option value="">All statuses</option>
+                {% for value, label in statuses %}
+                <option value="{{ value }}" {% if current_status == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn">{% icon 'filter' size=15 %} Apply</button>
+            <a class="btn btn-secondary" href="{% url 'intervention_list' %}">Reset</a>
+        </div>
+    </form>
+    {% if current_status %}
+    <p class="muted filter-summary">Showing effectiveness and records for <strong>{{ current_status }}</strong> interventions only.</p>
+    {% endif %}
+    {% if outcomes %}
+    <div class="stats-grid">
+        <div class="stat">
+            <span class="stat-ico">{% icon 'interventions' size=20 %}</span>
+            <div class="value">{{ outcomes.tracked }}</div><div class="label">Interventions tracked</div>
+        </div>
+        <div class="stat good">
+            <span class="stat-ico">{% icon 'trending-down' size=20 %}</span>
+            <div class="value">{{ outcomes.improved }}</div><div class="label">Risk improved</div>
+        </div>
+        <div class="stat high-risk">
+            <span class="stat-ico">{% icon 'trending-up' size=20 %}</span>
+            <div class="value">{{ outcomes.declined }}</div><div class="label">Risk worsened</div>
+        </div>
+        <div class="stat">
+            <span class="stat-ico">{% icon 'check' size=20 %}</span>
+            <div class="value">{{ outcomes.avoided_decline }}</div><div class="label">Avoided decline</div>
+        </div>
+    </div>
+    {% endif %}
+    {% if effectiveness %}
+    <div class="chart-legend">
+        <span class="legend-item"><span class="legend-swatch legend-before"></span> Before</span>
+        <span class="legend-item"><span class="legend-swatch legend-after"></span> After</span>
+        <span class="muted">Risk score &rarr; lower is better</span>
+    </div>
+    <div class="table-wrap table-scroll">
+    <table class="effectiveness-table">
+        <thead>
+            <tr>
+                <th>Student</th>
+                <th>Intervention</th>
+                <th>Status</th>
+                <th>Before</th>
+                <th>After</th>
+                <th>Change</th>
+                <th>Comparison</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in effectiveness %}
+            <tr>
+                <td><strong>{{ row.intervention.student.full_name }}</strong></td>
+                <td>{{ row.intervention.get_intervention_type_display }}</td>
+                <td><span class="badge badge-neutral">{{ row.intervention.get_status_display }}</span></td>
+                <td>
+                    <span class="badge badge-{{ row.before_level|lower }}">{{ row.before_level }}</span>
+                    {{ row.before_score|floatformat:0 }}%
+                </td>
+                <td>
+                    <span class="badge badge-{{ row.after_level|lower }}">{{ row.after_level }}</span>
+                    {{ row.after_score|floatformat:0 }}%
+                </td>
+                <td>
+                    {% if row.improved %}
+                    <span class="badge badge-low">&darr; {{ row.change_amount|floatformat:0 }} pts</span>
+                    {% elif row.change > 0 %}
+                    <span class="badge badge-high">&uarr; {{ row.change_amount|floatformat:0 }} pts</span>
+                    {% else %}
+                    <span class="badge badge-neutral">No change</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <div class="compare-bars">
+                        <span class="compare-bar compare-before" style="width: {{ row.before_score }}%;"></span>
+                        <span class="compare-arrow">&rarr;</span>
+                        <span class="compare-bar compare-after" style="width: {{ row.after_score }}%;"></span>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% include "analytics/_pagination.html" with page_obj=effectiveness_page pagination_query=effectiveness_query page_key="eff_page" %}
+    {% else %}
+    <div class="empty-state">
+        <span class="empty-state-ico">{% icon 'insights' size=22 %}</span>
+        <strong>No before/after data yet</strong>
+        <p class="muted">Record an intervention, then run a new prediction to see its effect.</p>
+    </div>
+    {% endif %}
+    {% include "analytics/_interpretation.html" with interpretation=outcome_interpretation %}
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>Intervention Records</h2>
+        <span class="muted">{{ page_obj.paginator.count }} recorded</span>
+    </div>
+    <div class="table-wrap">
+<table>
+    <thead>
+        <tr>
+            <th>Student</th>
+            <th>Intervention</th>
+            <th>Assigned to</th>
+            <th>Status</th>
+            <th>Start</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for intervention in interventions %}
+        <tr>
+            <td><strong>{{ intervention.student.full_name }}</strong></td>
+            <td>{{ intervention.get_intervention_type_display }}</td>
+            <td>{{ intervention.assigned_to|default:"—" }}</td>
+            <td><span class="badge badge-neutral">{{ intervention.get_status_display }}</span></td>
+            <td>{{ intervention.start_date|date:"M j, Y" }}</td>
+            <td><a class="btn btn-secondary btn-small" href="{% url 'intervention_update' intervention.pk %}">{% icon 'edit' size=14 %} Update</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="muted">No interventions recorded.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+</div>
+
+{% include "analytics/_pagination.html" %}
+{% endblock %}

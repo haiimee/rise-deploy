@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}{{ message.subject }} | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'message_list' %}">Messages</a><span class="crumb-sep">/</span>Detail{% endblock %}
+{% block content %}
+<div class="page-head" style="margin-bottom:16px">
+    <div>
+        <h1>{% icon 'messages' size=24 class_='page-title-ico' %}{{ message.subject }}</h1>
+        <p class="sub">
+            From {{ message.sender.get_full_name|default:message.sender.username }} ({{ message.sender.get_role_display }})
+            &middot; To {{ message.recipient.get_full_name|default:message.recipient.username }}
+            &middot; {{ message.created_at|date:"M j, Y g:i A" }}
+        </p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'message_create' %}">{% icon 'send' size=15 %} Reply</a>
+        <a class="btn btn-secondary" href="{% url 'message_list' %}">{% icon 'arrow-left' size=15 %} Back</a>
+    </div>
+</div>
+
+<div class="card">
+    {% if message.student %}
+    <p class="muted">Regarding: <a class="link" href="{% url 'student_detail' message.student.pk %}">{{ message.student.full_name }}</a></p>
+    {% endif %}
+    <p style="white-space:pre-wrap">{{ message.body }}</p>
+</div>
+{% endblock %}

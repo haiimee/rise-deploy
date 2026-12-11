@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Activities | RISE{% endblock %}
+{% block breadcrumb %}Activities{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'notes' size=24 class_='page-title-ico' %}Activities</h1>
+        <p class="sub">Track class activities and see who has submitted, who is late, and who is still missing work.</p>
+    </div>
+    <div class="actions">
+        <a class="btn" href="{% url 'activity_create' %}">{% icon 'plus' size=15 %} New Activity</a>
+    </div>
+</div>
+
+<div class="stats-grid activity-stats">
+    <div class="stat">
+        <span class="stat-ico">{% icon 'notes' size=20 %}</span>
+        <div class="value">{{ page_obj.paginator.count }}</div>
+        <div class="label">Matching activities</div>
+    </div>
+    <div class="stat good">
+        <span class="stat-ico">{% icon 'check' size=20 %}</span>
+        <div class="value">{{ summary.completed }}</div>
+        <div class="label">Completed submissions</div>
+    </div>
+    <div class="stat high-risk">
+        <span class="stat-ico">{% icon 'alert' size=20 %}</span>
+        <div class="value">{{ summary.missing }}</div>
+        <div class="label">Missing submissions</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'target' size=20 %}</span>
+        <div class="value">{{ summary.rate }}%</div>
+        <div class="label">Completion rate</div>
+    </div>
+</div>
+<p class="muted activity-rate-note">
+    Based on {{ summary.total }} student-activity record{{ summary.total|pluralize }} for the activities matching these filters.
+    Use the status filter on an activity to focus on missing work.
+</p>
+
+<div class="filter-card">
+    <div class="filter-head">
+        {% icon 'filter' size=15 %} <span>Filters</span>
+        <span class="filter-chips">
+            {% if filters.q %}<span class="filter-chip">Search: {{ filters.q }}</span>{% endif %}
+            {% if filters.term %}<span class="filter-chip">{{ filters.term }}</span>{% endif %}
+            {% if filters.kind %}<span class="filter-chip">{{ filters.kind }}</span>{% endif %}
+            {% if filters.grade_level %}<span class="filter-chip">Grade {{ filters.grade_level }}</span>{% endif %}
+            {% if filters.strand %}<span class="filter-chip">{{ filters.strand }}</span>{% endif %}
+            {% if filters.section %}<span class="filter-chip">{{ filters.section }}</span>{% endif %}
+            {% if only_missing %}<span class="filter-chip">With missing work</span>{% endif %}
+        </span>
+        <span class="filter-hint">Dropdowns update the list instantly</span>
+    </div>
+    <form method="get" class="filter-panel filter-panel-auto auto-filter">
+        <div class="filter-field filter-field-search">
+            <label for="activity-q">Search activity</label>
+            <input id="activity-q" type="text" name="q" value="{{ filters.q }}" placeholder="Title or subject...">
+        </div>
+        <div class="filter-field">
+            <label for="activity-term">Term</label>
+            <select id="activity-term" name="term">
+                <option value="">All terms</option>
+                {% for value, label in terms %}
+                <option value="{{ value }}" {% if filters.term == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="activity-kind">Type</label>
+            <select id="activity-kind" name="kind">
+                <option value="">All types</option>
+                {% for value, label in kinds %}
+                <option value="{{ value }}" {% if filters.kind == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="activity-grade">Grade level</label>
+            <select id="activity-grade" name="grade_level">
+                <option value="">All grades</option>
+                {% for value, label in grade_levels %}
+                <option value="{{ value }}" {% if filters.grade_level == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="activity-strand">Strand</label>
+            <select id="activity-strand" name="strand">
+                <option value="">All strands</option>
+                {% for value, label in strands %}
+                <option value="{{ value }}" {% if filters.strand == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="activity-section">Section</label>
+            <select id="activity-section" name="section">
+                <option value="">All sections</option>
+                {% for value in sections %}
+                <option value="{{ value }}" {% if filters.section == value %}selected{% endif %}>{{ value }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-field">
+            <label for="activity-missing">Show</label>
+            <select id="activity-missing" name="missing">
+                <option value="">All activities</option>
+                <option value="1" {% if only_missing %}selected{% endif %}>With missing work</option>
+            </select>
+        </div>
+        <div class="filter-actions">
+            <button type="submit" class="btn">{% icon 'filter' size=15 %} Apply</button>
+            <a class="btn btn-secondary" href="{% url 'activity_list' %}">Reset</a>
+        </div>
+    </form>
+</div>
+
+<div class="table-wrap">
+<table class="activity-table">
+    <thead>
+        <tr>
+            <th>Activity</th>
+            <th>Section</th>
+            <th>Due</th>
+            <th>Completed</th>
+            <th>Missing</th>
+            <th>Completion</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for activity in activities %}
+        <tr>
+            <td>
+                <strong>{{ activity.title }}</strong>
+                <span class="row-sub">{{ activity.subject }} &middot; {{ activity.get_kind_display }} &middot; {{ activity.term }}</span>
+            </td>
+            <td>Grade {{ activity.grade_level }} &middot; {{ activity.strand }} {{ activity.section }}</td>
+            <td>{{ activity.due_date|date:"M j, Y" }}</td>
+            <td><span class="badge badge-low">{{ activity.completed_count }}</span></td>
+            <td>
+                {% if activity.missing_count %}
+                <span class="badge badge-high">{{ activity.missing_count }}</span>
+                {% else %}
+                <span class="badge badge-neutral">0</span>
+                {% endif %}
+            </td>
+            <td>
+                <div class="completion-cell">
+                    <div class="completion-meter"><span style="width: {{ activity.completion_rate }}%"></span></div>
+                    <span class="completion-value">{{ activity.completion_rate }}%</span>
+                </div>
+            </td>
+            <td><a class="btn btn-secondary btn-small" href="{% url 'activity_detail' activity.pk %}">{% icon 'eye' size=14 %} Open</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="muted">No activities match these filters.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+
+{% include "analytics/_pagination.html" %}
+{% endblock %}

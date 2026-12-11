@@ -1,0 +1,24 @@
+{% if trend %}
+<div class="card">
+    <h2>Grade Trend by Term</h2>
+    <svg viewBox="0 0 {{ trend.width }} {{ trend.height }}" style="width:100%;height:auto;max-width:900px;display:block">
+        {% for line in trend.grid_lines %}
+        <line x1="38" y1="{{ line.y }}" x2="{{ trend.width|add:-10 }}" y2="{{ line.y }}"
+              stroke="{% if line.pass %}#c0392b{% else %}#e2e8f0{% endif %}"
+              stroke-width="1" stroke-dasharray="{% if line.pass %}6 4{% endif %}"/>
+        <text x="36" y="{{ line.y|add:4 }}" text-anchor="end" font-size="11" fill="#64748b">{{ line.label }}</text>
+        {% endfor %}
+        {% for subj in trend.subjects %}
+        <polyline points="{{ subj.points }}" fill="none" stroke="{{ subj.color }}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+        {% endfor %}
+        {% for label in trend.x_labels %}
+        <text x="{{ label.x }}" y="{{ trend.height|add:-6 }}" text-anchor="middle" font-size="11" fill="#64748b">{{ label.label }}</text>
+        {% endfor %}
+    </svg>
+    <div class="legend">
+        {% for subj in trend.subjects %}
+        <span class="legend-item"><i style="background:{{ subj.color }}"></i>{{ subj.name }}</span>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}

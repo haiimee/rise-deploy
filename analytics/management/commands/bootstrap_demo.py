@@ -15,8 +15,14 @@ from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
+from accounts.models import User
 from analytics.ml import dataset
-from analytics.models import RiskPrediction, Student
+from analytics.models import (
+    AttendanceRecord,
+    ClassActivity,
+    RiskPrediction,
+    Student,
+)
 
 
 class Command(BaseCommand):
@@ -52,8 +58,12 @@ class Command(BaseCommand):
         else:
             self.stdout.write("Students already present — skipping student seed.")
 
-        # Attendance/activity seeding is idempotent.
-        call_command("seed_records_demo", school_year=school_year, term=term)
+        # Seeding is idempotent, but skipping it entirely keeps cold starts fast
+        # when the pre-seeded demo database was restored.
+        if not AttendanceRecord.objects.exists() or not ClassActivity.objects.exists():
+            call_command("seed_records_demo", school_year=school_year, term=term)
+        else:
+            self.stdout.write("Attendance/activities already present — skipping records seed.")
 
         if not model_path.exists():
             self.stdout.write("No saved model — training...")
@@ -72,7 +82,11 @@ class Command(BaseCommand):
         else:
             self.stdout.write("Predictions already present — skipping scoring.")
 
-        if not options["skip_accounts"]:
+        if options["skip_accounts"]:
+            self.stdout.write("Skipping demo accounts (--skip-accounts).")
+        elif User.objects.filter(username="admin").exists():
+            self.stdout.write("Demo accounts already present — skipping account seed.")
+        else:
             call_command(
                 "seed_demo_accounts",
                 school_year=school_year,

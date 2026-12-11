@@ -101,10 +101,11 @@ git push
 
 ## Data persistence
 
-The free plan has an **ephemeral disk**. On each deploy/restart the SQLite
-demo database is rebuilt from scratch by `start.sh` (students, records,
-predictions and demo accounts are seeded again). That is fine for a demo, but
-any data you enter in the UI is lost on restart.
+The free plan has an **ephemeral disk**. To keep cold starts fast, `start.sh`
+restores [`demo/seed.sqlite3`](demo/seed.sqlite3) — a pre-seeded database with
+600 synthetic students, attendance, activities, predictions and the demo
+accounts. That is fine for a demo, but any data you enter in the UI is lost on
+restart/deploy.
 
 For persistent data, add PostgreSQL:
 

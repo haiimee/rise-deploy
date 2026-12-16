@@ -193,6 +193,13 @@ class AttendanceRecord(models.Model):
         return f"{self.student} - {self.get_status_display()} ({self.date})"
 
 
+class ClassActivityManager(models.Manager):
+    """Default manager that hides archived activities."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(is_archived=False)
+
+
 class ClassActivity(models.Model):
     class Kind(models.TextChoices):
         QUIZ = "QUIZ", "Quiz"
@@ -223,6 +230,17 @@ class ClassActivity(models.Model):
         decimal_places=2,
         default=100,
     )
+    late_grace_days = models.PositiveSmallIntegerField(
+        "Late grace period",
+        null=True,
+        blank=True,
+        help_text=(
+            "Days after the due date that still count as on time. "
+            "Leave blank to use the school-wide setting."
+        ),
+    )
+    is_archived = models.BooleanField(default=False, db_index=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
     description = models.TextField(blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -233,6 +251,9 @@ class ClassActivity(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ClassActivityManager()
+    all_objects = models.Manager()
 
     class Meta:
         ordering = ["-due_date", "-id"]
@@ -248,6 +269,7 @@ class ClassActivity(models.Model):
                     "strand",
                     "section",
                 ],
+                condition=models.Q(is_archived=False),
                 name="unique_class_activity",
             )
         ]
@@ -443,12 +465,30 @@ class ActivityLog(models.Model):
         related_name="activity_logs",
         null=True,
     )
+    activity = models.ForeignKey(
+        ClassActivity,
+        on_delete=models.SET_NULL,
+        related_name="log_entries",
+        null=True,
+        blank=True,
+    )
+    student = models.ForeignKey(
+        Student,
+        on_delete=models.SET_NULL,
+        related_name="activity_log_entries",
+        null=True,
+        blank=True,
+    )
     action = models.CharField(max_length=50)
     details = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at"]
+
+    @property
+    def action_label(self):
+        return self.action.replace(".", " ").replace("_", " ").capitalize()
 
     def __str__(self):
         who = self.user.username if self.user else "system"
@@ -463,6 +503,7 @@ class Notification(models.Model):
         ESCALATION = "ESCALATION", "Escalation"
         MESSAGE = "MESSAGE", "Message"
         CONSENT = "CONSENT", "Consent"
+        ACTIVITY = "ACTIVITY", "Activity"
         SYSTEM = "SYSTEM", "System"
 
     user = models.ForeignKey(

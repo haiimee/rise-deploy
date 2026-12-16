@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from django.urls import reverse
 from django.utils import timezone
@@ -14,6 +14,7 @@ from .forms import (
 )
 from .models import (
     AcademicRecord,
+    ActivityLog,
     ActivitySubmission,
     AttendanceRecord,
     CaseNote,
@@ -941,6 +942,32 @@ class Phase6FeatureTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(SystemSetting.objects.get(key="risk_threshold_high").value, "0.75")
 
+    def test_settings_view_updates_late_grace_days(self):
+        self.client.login(username="admin6", password="pass")
+        response = self.client.post(
+            reverse("settings"),
+            {
+                "risk_threshold_high": "0.75",
+                "risk_threshold_moderate": "0.50",
+                "attendance_warning": "85",
+                "late_grace_days": "5",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(SystemSetting.objects.get(key="late_grace_days").value, "5")
+
+    def test_settings_form_rejects_late_grace_above_limit(self):
+        form = SystemSettingsForm(
+            data={
+                "risk_threshold_high": "0.70",
+                "risk_threshold_moderate": "0.40",
+                "attendance_warning": "80",
+                "late_grace_days": "31",
+            }
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("late_grace_days", form.errors)
+
     def test_settings_admin_only(self):
         self.client.login(username="teacher6", password="pass")
         response = self.client.get(reverse("settings"))
@@ -1170,6 +1197,109 @@ class TeacherScopingAndInsightsTests(TestCase):
         self.assertContains(response, "High &rarr; Low")
         self.assertContains(response, "Low &rarr; High")
 
+    def test_teacher_sidebar_links_to_my_subjects(self):
+        self.client.login(username="teacher7", password="pass")
+        response = self.client.get(reverse("student_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'href="{reverse("subject_list")}"')
+        self.assertContains(response, "My Subjects")
+
+    def test_my_subjects_sidebar_is_teacher_only(self):
+        for username in ("guidance7", "admin7"):
+            self.client.login(username=username, password="pass")
+            response = self.client.get(reverse("student_list"))
+            self.assertEqual(response.status_code, 200)
+            self.assertNotContains(response, "My Subjects")
+            self.assertNotContains(response, f'href="{reverse("subject_list")}"')
+
+    def test_my_subjects_page_lists_subjects_and_filtered_links(self):
+        ClassActivity.objects.create(
+            title="Quiz 1: Mathematics",
+            subject="Mathematics",
+            kind=ClassActivity.Kind.QUIZ,
+            term="Q2",
+            school_year="2025-2026",
+            grade_level="11",
+            strand="STEM",
+            section="Galileo",
+            due_date=date(2026, 1, 15),
+            max_score=100,
+            created_by=self.teacher,
+        )
+        self.client.login(username="teacher7", password="pass")
+        response = self.client.get(reverse("subject_list"))
+        self.assertEqual(response.status_code, 200)
+        subjects = {
+            row["subject"]: row for row in response.context["teacher_subjects"]
+        }
+        self.assertIn("Mathematics", subjects)
+        self.assertIn("Science", subjects)
+        self.assertEqual(subjects["Mathematics"]["activity_count"], 1)
+        self.assertContains(
+            response,
+            f"{reverse('student_list')}?subject=Mathematics",
+        )
+        self.assertContains(
+            response,
+            f"{reverse('activity_list')}?subject=Mathematics",
+        )
+        self.assertContains(response, "inferred from your own activities")
+
+    def test_my_subjects_page_requires_teacher_role(self):
+        for username in ("guidance7", "admin7"):
+            self.client.login(username=username, password="pass")
+            response = self.client.get(reverse("subject_list"))
+            self.assertEqual(response.status_code, 403)
+
+    def test_teacher_dashboard_shows_my_subjects_from_grades(self):
+        self.client.login(username="teacher7", password="pass")
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        subjects = {
+            row["subject"]: row for row in response.context["teacher_subjects"]
+        }
+        self.assertIn("Mathematics", subjects)
+        self.assertIn("Science", subjects)
+        self.assertTrue(subjects["Mathematics"]["has_grades"])
+        self.assertContains(response, "My Subjects")
+        self.assertContains(response, "grades of your assigned students")
+
+    def test_teacher_dashboard_uses_created_activities_for_sections(self):
+        ClassActivity.objects.create(
+            title="Quiz 1: Mathematics",
+            subject="Mathematics",
+            kind=ClassActivity.Kind.QUIZ,
+            term="Q2",
+            school_year="2025-2026",
+            grade_level="11",
+            strand="STEM",
+            section="Galileo",
+            due_date=date(2026, 1, 15),
+            max_score=100,
+            created_by=self.teacher,
+        )
+        self.client.login(username="teacher7", password="pass")
+        response = self.client.get(reverse("dashboard"))
+        row = next(
+            row
+            for row in response.context["teacher_subjects"]
+            if row["subject"] == "Mathematics"
+        )
+        self.assertEqual(row["activity_count"], 1)
+        self.assertIn("Grade 11 STEM · Galileo", row["sections"])
+        self.assertContains(response, "1 activity")
+
+    def test_student_list_filters_by_subject(self):
+        self.client.login(username="teacher7", password="pass")
+        response = self.client.get(reverse("student_list") + "?subject=Science")
+        self.assertEqual(response.status_code, 200)
+        names = {
+            row["student"].last_name for row in response.context["student_rows"]
+        }
+        self.assertEqual(names, {"Risk", "Moderate"})
+        self.assertEqual(response.context["filters"]["subject"], "Science")
+        self.assertContains(response, 'name="subject"')
+
     def test_student_list_risk_sort_high_to_low_and_low_to_high(self):
         self.client.login(username="teacher7", password="pass")
         high_first = self.client.get(
@@ -1383,6 +1513,23 @@ class FilterValidationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["sort"], "name")
         self.assertEqual(response.context["order"], "asc")
+
+    def test_invalid_subject_filter_is_ignored(self):
+        student = Student.objects.get(lrn="136400009999")
+        AcademicRecord.objects.create(
+            student=student,
+            subject="Mathematics",
+            school_year="2025-2026",
+            term="Q1",
+            grade=88,
+        )
+        response = self.client.get(
+            reverse("student_list") + "?subject=Not+A+Real+Subject"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["filters"]["subject"], "")
+        self.assertEqual(len(response.context["student_rows"]), 1)
+        self.assertContains(response, "Invalid subject value was ignored")
 
     def test_invalid_status_is_ignored_on_interventions(self):
         response = self.client.get(reverse("intervention_list") + "?status=BOGUS")
@@ -1688,6 +1835,94 @@ class RecordsFeatureTests(TestCase):
             AttendanceRecord.objects.filter(student=self.own, date=date(2026, 1, 20)).exists()
         )
 
+    def test_activity_form_is_grouped_and_suggests_subjects(self):
+        self.client.login(username="records_teacher", password="pass")
+        response = self.client.get(reverse("activity_create"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Activity details")
+        self.assertContains(response, "Class section")
+        self.assertContains(response, 'name="class_section"')
+        self.assertContains(
+            response,
+            "Grade level, strand, section, and school year come from this choice.",
+        )
+        self.assertContains(response, "Description / instructions")
+        self.assertContains(response, "Total items / max score")
+        self.assertContains(response, "Late grace period (days)")
+        self.assertContains(response, "Scores will show as 8 / 10.")
+        self.assertContains(response, 'list="subject-suggestions"')
+        self.assertContains(
+            response, '<option value="General Mathematics"></option>'
+        )
+
+    def test_activity_create_accepts_class_section_choice(self):
+        response = self.client.get(reverse("activity_create"))
+        form = response.context["form"]
+        class_value = next(
+            value for value, _label in form.fields["class_section"].choices if value
+        )
+        response = self.client.post(
+            reverse("activity_create"),
+            {
+                "title": "Performance Task 2: Statistics",
+                "subject": "Statistics and Probability",
+                "kind": "PROJECT",
+                "term": "Q2",
+                "class_section": class_value,
+                "due_date": "2026-02-02",
+                "max_score": "50",
+                "description": "Group project.",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        activity = ClassActivity.objects.get(title="Performance Task 2: Statistics")
+        school_year, grade_level, strand, section = class_value.split("|")
+        self.assertEqual(activity.school_year, school_year)
+        self.assertEqual(activity.grade_level, grade_level)
+        self.assertEqual(activity.strand, strand)
+        self.assertEqual(activity.section, section)
+        self.assertEqual(
+            activity.submissions.count(),
+            2,
+        )
+
+    def test_activity_create_translates_duplicate_title_error(self):
+        ClassActivity.objects.create(
+            title="Duplicate Quiz",
+            subject="General Mathematics",
+            kind=ClassActivity.Kind.QUIZ,
+            term="Q2",
+            school_year=self.own.school_year,
+            grade_level=self.own.grade_level,
+            strand=self.own.strand,
+            section=self.own.section,
+            due_date=date(2026, 1, 15),
+            max_score=10,
+            created_by=self.teacher,
+        )
+        response = self.client.post(
+            reverse("activity_create"),
+            {
+                "title": "Duplicate Quiz",
+                "subject": "General Mathematics",
+                "kind": "QUIZ",
+                "term": "Q2",
+                "school_year": self.own.school_year,
+                "grade_level": self.own.grade_level,
+                "strand": self.own.strand,
+                "section": self.own.section,
+                "due_date": "2026-02-03",
+                "max_score": "10",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response, "May existing activity ka nang may parehong title"
+        )
+        self.assertEqual(
+            ClassActivity.objects.filter(title="Duplicate Quiz").count(), 1
+        )
+
     def test_activity_create_adds_missing_submissions_for_visible_roster(self):
         response = self.client.post(
             reverse("activity_create"),
@@ -1724,52 +1959,298 @@ class RecordsFeatureTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_activity_detail_updates_status_and_validates_score(self):
+    def test_activity_detail_auto_grades_on_time_and_marks_late_after_deadline(self):
+        self.activity.due_date = timezone.localdate()
+        self.activity.save(update_fields=["due_date"])
         url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
-        response = self.client.post(
-            url,
-            {
-                "student_ids": [self.own.pk, self.classmate.pk],
-                f"status_{self.own.pk}": "GRADED",
-                f"score_{self.own.pk}": "88",
-                f"status_{self.classmate.pk}": "SUBMITTED",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(
-            ActivitySubmission.objects.get(
-                activity=self.activity, student=self.own
-            ).status,
-            ActivitySubmission.Status.GRADED,
-        )
-        self.assertEqual(
-            ActivitySubmission.objects.get(
-                activity=self.activity, student=self.classmate
-            ).status,
-            ActivitySubmission.Status.SUBMITTED,
-        )
 
         response = self.client.post(
             url,
             {
                 "student_ids": [self.own.pk],
-                f"status_{self.own.pk}": "GRADED",
+                f"score_{self.own.pk}": "88",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.GRADED)
+        self.assertEqual(own.score, 88)
+        self.assertIsNotNone(own.submitted_at)
+
+        self.activity.due_date = timezone.localdate() - timedelta(days=1)
+        self.activity.save(update_fields=["due_date"])
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.classmate.pk],
+                f"score_{self.classmate.pk}": "75",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        classmate = ActivitySubmission.objects.get(
+            activity=self.activity, student=self.classmate
+        )
+        self.assertEqual(classmate.status, ActivitySubmission.Status.LATE)
+        self.assertEqual(classmate.score, 75)
+
+    def test_activity_detail_received_flag_is_automatic(self):
+        self.activity.due_date = timezone.localdate() + timedelta(days=1)
+        self.activity.save(update_fields=["due_date"])
+        url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
+
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
+                f"received_{self.own.pk}": "on",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.SUBMITTED)
+        self.assertIsNone(own.score)
+        self.assertIsNotNone(own.submitted_at)
+
+        self.activity.due_date = timezone.localdate() - timedelta(days=1)
+        self.activity.save(update_fields=["due_date"])
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.classmate.pk],
+                f"received_{self.classmate.pk}": "on",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        classmate = ActivitySubmission.objects.get(
+            activity=self.activity, student=self.classmate
+        )
+        self.assertEqual(classmate.status, ActivitySubmission.Status.LATE)
+        self.assertIsNone(classmate.score)
+
+    def test_activity_detail_keeps_on_time_status_when_scored_later(self):
+        self.activity.due_date = timezone.localdate() - timedelta(days=1)
+        self.activity.save(update_fields=["due_date"])
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.own
+        ).update(
+            status=ActivitySubmission.Status.SUBMITTED,
+            submitted_at=timezone.now() - timedelta(days=2),
+        )
+        url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
+
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
+                f"received_{self.own.pk}": "on",
+                f"score_{self.own.pk}": "90",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.GRADED)
+        self.assertEqual(own.score, 90)
+
+    def test_activity_detail_excused_flag_wins_and_clears_score(self):
+        self.activity.due_date = timezone.localdate()
+        self.activity.save(update_fields=["due_date"])
+        url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
+
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
+                f"score_{self.own.pk}": "50",
+                f"excused_{self.own.pk}": "on",
+                f"remarks_{self.own.pk}": "Medical leave",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.EXCUSED)
+        self.assertIsNone(own.score)
+        self.assertIsNone(own.submitted_at)
+
+    def test_excused_requires_a_reason(self):
+        url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "EXCUSED",
+                f"score_{self.own.pk}": "5",
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "write a reason in Remarks for Excused")
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.MISSING)
+        self.assertIsNone(own.score)
+
+    def test_activity_detail_rejects_score_above_max(self):
+        url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
                 f"score_{self.own.pk}": "150",
             },
         )
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(
-            ActivitySubmission.objects.get(
-                activity=self.activity, student=self.own
-            ).score,
-            88,
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.MISSING)
+        self.assertIsNone(own.score)
+        self.assertIsNone(own.submitted_at)
+
+    def test_activity_detail_renders_automatic_status_controls(self):
+        response = self.client.get(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk})
         )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Status updates automatically")
+        self.assertContains(response, "data-status-badge")
+        self.assertContains(response, "score-total")
+        self.assertContains(response, f'name="state_{self.own.pk}"')
+        self.assertContains(response, 'value="DONE"')
+        self.assertContains(response, 'value="MISSING"')
+        self.assertNotContains(response, f'name="status_{self.own.pk}"')
+        self.assertNotContains(response, f'name="excused_{self.own.pk}"')
+
+    def test_activity_detail_done_and_missing_controls_save_state(self):
+        self.activity.due_date = timezone.localdate()
+        self.activity.save(update_fields=["due_date"])
+        url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
+
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "DONE",
+                f"score_{self.own.pk}": "8",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.GRADED)
+        self.assertEqual(own.score, 8)
+
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "MISSING",
+                f"score_{self.own.pk}": "8",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own.refresh_from_db()
+        self.assertEqual(own.status, ActivitySubmission.Status.MISSING)
+        self.assertIsNone(own.score)
+        self.assertIsNone(own.submitted_at)
+
+    def test_activity_detail_keeps_excused_row_unless_changed(self):
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.own
+        ).update(status=ActivitySubmission.Status.EXCUSED)
+        url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
+        response = self.client.get(url)
+        self.assertContains(response, f'id="excused-{self.own.pk}"')
+        self.assertContains(response, f'name="state_{self.own.pk}"')
+        self.assertNotContains(response, f'name="excused_{self.own.pk}"')
+
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
+                f"excused_{self.own.pk}": "on",
+                f"remarks_{self.own.pk}": "Family emergency",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.EXCUSED)
+
+        response = self.client.post(
+            url,
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "MISSING",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own.refresh_from_db()
+        self.assertEqual(own.status, ActivitySubmission.Status.MISSING)
+
+    def test_activity_detail_shows_score_out_of_teacher_total(self):
+        self.activity.max_score = 10
+        self.activity.save(update_fields=["max_score"])
+        response = self.client.get(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "/ 10")
+
+    def test_activity_list_shows_points_and_late_counts(self):
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.own
+        ).update(
+            status=ActivitySubmission.Status.LATE,
+            score=80,
+        )
+        response = self.client.get(reverse("activity_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "100 pts")
+        self.assertContains(response, "1 late")
 
     def test_activity_list_scopes_teacher(self):
         response = self.client.get(reverse("activity_list"))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Quiz 1: General Mathematics")
         self.assertNotContains(response, "Fundamentals of Accountancy")
+
+    def test_activity_list_filters_by_subject(self):
+        oral = ClassActivity.objects.create(
+            title="Speech 1: Oral Communication",
+            subject="Oral Communication",
+            kind=ClassActivity.Kind.PERFORMANCE,
+            term="Q2",
+            school_year="2025-2026",
+            grade_level="11",
+            strand="STEM",
+            section="Galileo",
+            due_date=date(2026, 1, 16),
+            max_score=50,
+            created_by=self.teacher,
+        )
+        ActivitySubmission.objects.create(
+            activity=oral,
+            student=self.own,
+            status=ActivitySubmission.Status.SUBMITTED,
+        )
+        response = self.client.get(
+            reverse("activity_list") + "?subject=General%20Mathematics"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Quiz 1: General Mathematics")
+        self.assertNotContains(response, "Speech 1: Oral Communication")
+        self.assertContains(response, 'name="subject"')
+        self.assertEqual(
+            response.context["filters"]["subject"], "General Mathematics"
+        )
+
+    def test_student_detail_shows_subject_chips(self):
+        response = self.client.get(
+            reverse("student_detail", kwargs={"pk": self.own.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "subject-chips-row")
+        self.assertContains(
+            response, '<span class="subject-chip">General Mathematics</span>', html=True
+        )
+        self.assertContains(
+            response, '<span class="subject-chip">Oral Communication</span>', html=True
+        )
 
     def test_activity_list_counts_students_without_submission_rows_as_missing(self):
         late_enrollee = Student.objects.create(
@@ -1810,6 +2291,512 @@ class RecordsFeatureTests(TestCase):
         response = self.client.get(reverse("activity_list") + "?missing=1")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Quiz 1: General Mathematics")
+
+    def test_activity_detail_marks_future_activity_not_yet_due(self):
+        self.activity.due_date = timezone.localdate() + timedelta(days=5)
+        self.activity.save(update_fields=["due_date"])
+        response = self.client.get(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        summary = response.context["summary"]
+        self.assertEqual(summary["pending"], 2)
+        self.assertEqual(summary["missing"], 0)
+        self.assertEqual(summary["completed"], 0)
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual(summary["rate"], 0)
+        self.assertEqual(summary["rate_display"], "—")
+        self.assertTrue(all(row["pending"] for row in response.context["rows"]))
+        self.assertContains(response, "Not yet due")
+
+        response = self.client.get(reverse("activity_list"))
+        row = next(
+            activity
+            for activity in response.context["activities"]
+            if activity.pk == self.activity.pk
+        )
+        self.assertEqual(row.pending_count, 2)
+        self.assertEqual(row.missing_count, 0)
+
+    def test_activity_detail_done_before_due_date_counts_as_submitted(self):
+        self.activity.due_date = timezone.localdate() + timedelta(days=2)
+        self.activity.save(update_fields=["due_date"])
+        response = self.client.post(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk}),
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "DONE",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.SUBMITTED)
+        self.assertIsNotNone(own.submitted_at)
+
+    def test_activity_detail_excused_radio_wins_over_score(self):
+        response = self.client.post(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk}),
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "EXCUSED",
+                f"score_{self.own.pk}": "15",
+                f"remarks_{self.own.pk}": "Medical leave",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.EXCUSED)
+        self.assertIsNone(own.score)
+        self.assertIsNone(own.submitted_at)
+        self.assertEqual(own.remarks, "Medical leave")
+
+    def test_activity_update_locks_class_and_writes_history(self):
+        url = reverse("activity_update", kwargs={"pk": self.activity.pk})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].fields["class_section"].disabled)
+        self.assertContains(response, "readonly")
+        self.assertContains(response, "Locked")
+        self.assertContains(response, "cannot be changed after creation")
+
+        response = self.client.post(
+            url,
+            {
+                "title": "Quiz 1: General Mathematics (Revised)",
+                "subject": "General Mathematics",
+                "kind": "QUIZ",
+                "term": "Q2",
+                "school_year": "2025-2026",
+                "grade_level": "12",
+                "strand": "ABM",
+                "section": "Keynes",
+                "due_date": (timezone.localdate() + timedelta(days=7)).isoformat(),
+                "max_score": "100",
+                "description": "Updated instructions.",
+                "class_section": "2025-2026|12|ABM|Keynes",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.activity.refresh_from_db()
+        self.assertEqual(
+            self.activity.title, "Quiz 1: General Mathematics (Revised)"
+        )
+        self.assertEqual(self.activity.section, "Galileo")
+        log = ActivityLog.objects.get(
+            action="activity.updated", activity=self.activity
+        )
+        self.assertEqual(log.user, self.teacher)
+
+    def test_activity_update_rejects_max_score_below_existing_score(self):
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.own
+        ).update(status=ActivitySubmission.Status.GRADED, score=90)
+        response = self.client.post(
+            reverse("activity_update", kwargs={"pk": self.activity.pk}),
+            {
+                "title": self.activity.title,
+                "subject": self.activity.subject,
+                "kind": self.activity.kind,
+                "term": self.activity.term,
+                "school_year": self.activity.school_year,
+                "grade_level": self.activity.grade_level,
+                "strand": self.activity.strand,
+                "section": self.activity.section,
+                "due_date": self.activity.due_date.isoformat(),
+                "max_score": "80",
+                "description": "",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Maximum score cannot be lower")
+        self.assertContains(response, "Highest recorded score so far")
+        self.assertContains(response, f'value="{self.activity.due_date.isoformat()}"')
+        self.activity.refresh_from_db()
+        self.assertEqual(self.activity.max_score, 100)
+
+    def test_activity_manage_is_creator_or_admin_only(self):
+        User.objects.create_user(
+            "other_teacher", "other@risel", "pass", role=User.Role.TEACHER
+        )
+        self.client.logout()
+        self.client.login(username="other_teacher", password="pass")
+        edit_url = reverse("activity_update", kwargs={"pk": self.activity.pk})
+        delete_url = reverse("activity_delete", kwargs={"pk": self.activity.pk})
+        self.assertEqual(self.client.get(edit_url).status_code, 403)
+        self.assertEqual(self.client.post(edit_url, {}).status_code, 403)
+        self.assertEqual(self.client.get(delete_url).status_code, 403)
+        self.assertEqual(self.client.post(delete_url).status_code, 403)
+
+        User.objects.create_user(
+            "records_admin", "admin@risel", "pass", role=User.Role.ADMIN
+        )
+        self.client.logout()
+        self.client.login(username="records_admin", password="pass")
+        self.assertEqual(self.client.get(edit_url).status_code, 200)
+        self.assertEqual(self.client.get(delete_url).status_code, 200)
+
+    def test_activity_archive_hides_it_but_keeps_submissions(self):
+        url = reverse("activity_delete", kwargs={"pk": self.activity.pk})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "2 submission records")
+
+        title = self.activity.title
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(ClassActivity.objects.filter(pk=self.activity.pk).exists())
+        archived = ClassActivity.all_objects.get(pk=self.activity.pk)
+        self.assertTrue(archived.is_archived)
+        self.assertIsNotNone(archived.archived_at)
+        self.assertTrue(
+            ActivitySubmission.objects.filter(activity_id=self.activity.pk).exists()
+        )
+        detail_url = reverse("activity_detail", kwargs={"pk": self.activity.pk})
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+        log = ActivityLog.objects.get(action="activity.archived")
+        self.assertEqual(log.activity, archived)
+        self.assertIn(title, log.details)
+
+    def test_activity_restore_brings_it_back(self):
+        self.activity.is_archived = True
+        self.activity.archived_at = timezone.now()
+        self.activity.save(update_fields=["is_archived", "archived_at"])
+        response = self.client.post(
+            reverse("activity_restore", kwargs={"pk": self.activity.pk})
+        )
+        self.assertEqual(response.status_code, 302)
+        self.activity.refresh_from_db()
+        self.assertFalse(self.activity.is_archived)
+        self.assertIsNone(self.activity.archived_at)
+        self.assertEqual(
+            self.client.get(
+                reverse("activity_detail", kwargs={"pk": self.activity.pk})
+            ).status_code,
+            200,
+        )
+        log = ActivityLog.objects.get(action="activity.restored")
+        self.assertEqual(log.activity, self.activity)
+
+    def test_archived_list_shows_archived_activities_and_restore_action(self):
+        self.activity.is_archived = True
+        self.activity.archived_at = timezone.now()
+        self.activity.save(update_fields=["is_archived", "archived_at"])
+        response = self.client.get(reverse("activity_archived_list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.activity.title)
+        self.assertContains(
+            response,
+            reverse("activity_restore", kwargs={"pk": self.activity.pk}),
+        )
+
+    def test_activity_restore_is_creator_or_admin_only(self):
+        self.activity.is_archived = True
+        self.activity.archived_at = timezone.now()
+        self.activity.save(update_fields=["is_archived", "archived_at"])
+        url = reverse("activity_restore", kwargs={"pk": self.activity.pk})
+        User.objects.create_user(
+            "restore_other", "restore@risel", "pass", role=User.Role.TEACHER
+        )
+        self.client.logout()
+        self.client.login(username="restore_other", password="pass")
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.activity.refresh_from_db()
+        self.assertTrue(self.activity.is_archived)
+
+        User.objects.create_user(
+            "restore_admin", "restoreadmin@risel", "pass", role=User.Role.ADMIN
+        )
+        self.client.logout()
+        self.client.login(username="restore_admin", password="pass")
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.activity.refresh_from_db()
+        self.assertFalse(self.activity.is_archived)
+
+    def test_activity_grace_override_beats_school_setting(self):
+        SystemSetting.objects.update_or_create(
+            key="late_grace_days", defaults={"value": "0"}
+        )
+        self.activity.due_date = date(2026, 1, 10)
+        self.activity.late_grace_days = 5
+        self.activity.save(update_fields=["due_date", "late_grace_days"])
+        self.assertEqual(
+            services.automatic_submission_status(
+                self.activity, received=True, received_on=date(2026, 1, 14)
+            ),
+            ActivitySubmission.Status.SUBMITTED,
+        )
+        self.activity.late_grace_days = 0
+        self.activity.save(update_fields=["late_grace_days"])
+        self.assertEqual(
+            services.automatic_submission_status(
+                self.activity, received=True, received_on=date(2026, 1, 14)
+            ),
+            ActivitySubmission.Status.LATE,
+        )
+
+    def test_activity_export_returns_csv_score_sheet(self):
+        self.activity.max_score = 20
+        self.activity.save(update_fields=["max_score"])
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.own
+        ).update(
+            status=ActivitySubmission.Status.GRADED,
+            score=18,
+            remarks="Good work",
+        )
+        response = self.client.get(
+            reverse("activity_export", kwargs={"pk": self.activity.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        self.assertIn("attachment;", response["Content-Disposition"])
+        body = response.content.decode("utf-8-sig")
+        self.assertIn("Student,LRN,Status,Score,Max score", body)
+        self.assertIn("Mia Reyes", body)
+        self.assertIn("Graded", body)
+        self.assertIn("Good work", body)
+        self.assertIn("Noel Cruz", body)
+        self.assertIn("Missing", body)
+
+    def test_activity_export_is_scoped_to_visible_students(self):
+        User.objects.create_user(
+            "export_other", "export@risel", "pass", role=User.Role.TEACHER
+        )
+        self.client.logout()
+        self.client.login(username="export_other", password="pass")
+        response = self.client.get(
+            reverse("activity_export", kwargs={"pk": self.activity.pk})
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_activity_create_writes_history_entry(self):
+        response = self.client.post(
+            reverse("activity_create"),
+            {
+                "title": "Performance Task 2: Statistics",
+                "subject": "Statistics and Probability",
+                "kind": "PROJECT",
+                "term": "Q2",
+                "school_year": "2025-2026",
+                "grade_level": "11",
+                "strand": "STEM",
+                "section": "Galileo",
+                "due_date": (timezone.localdate() + timedelta(days=10)).isoformat(),
+                "max_score": "50",
+                "description": "Pair project.",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        activity = ClassActivity.objects.get(title="Performance Task 2: Statistics")
+        log = ActivityLog.objects.get(action="activity.created", activity=activity)
+        self.assertEqual(log.user, self.teacher)
+
+    def test_submission_changes_write_history_for_activity_and_student(self):
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.own
+        ).update(status=ActivitySubmission.Status.MISSING)
+        response = self.client.post(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk}),
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "DONE",
+                f"score_{self.own.pk}": "8",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        log = ActivityLog.objects.get(action="submission.updated")
+        self.assertEqual(log.activity, self.activity)
+        self.assertEqual(log.student, self.own)
+        self.assertIn("Mia Reyes", log.details)
+        self.assertIn("Late", log.details)
+        self.assertIn("8 / 100.00", log.details)
+
+    def test_late_grace_days_shifts_deadline(self):
+        SystemSetting.objects.update_or_create(
+            key="late_grace_days", defaults={"value": "2"}
+        )
+        today = timezone.localdate()
+        self.activity.due_date = today - timedelta(days=2)
+        self.activity.save(update_fields=["due_date"])
+        self.assertEqual(
+            services.automatic_submission_status(self.activity, received=True),
+            ActivitySubmission.Status.SUBMITTED,
+        )
+        self.activity.due_date = today - timedelta(days=3)
+        self.activity.save(update_fields=["due_date"])
+        self.assertEqual(
+            services.automatic_submission_status(self.activity, received=True),
+            ActivitySubmission.Status.LATE,
+        )
+
+    def test_activity_detail_shows_grace_period(self):
+        SystemSetting.objects.update_or_create(
+            key="late_grace_days", defaults={"value": "3"}
+        )
+        response = self.client.get(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk})
+        )
+        self.assertContains(response, 'data-grace-days="3"')
+        self.assertContains(response, "3-day grace period")
+
+    def test_student_detail_lists_recent_work(self):
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.own
+        ).update(status=ActivitySubmission.Status.GRADED, score=95)
+        response = self.client.get(
+            reverse("student_detail", kwargs={"pk": self.own.pk})
+        )
+        self.assertContains(response, "Recent work")
+        self.assertContains(response, "Quiz 1: General Mathematics")
+        self.assertContains(response, "Graded")
+        self.assertContains(response, "95")
+
+    def test_activity_log_shows_activity_and_student_columns(self):
+        User.objects.create_user(
+            "records_admin", "admin@risel", "pass", role=User.Role.ADMIN
+        )
+        self.client.logout()
+        self.client.login(username="records_admin", password="pass")
+        self.client.post(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk}),
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "DONE",
+                f"score_{self.own.pk}": "8",
+            },
+        )
+        response = self.client.get(reverse("activity_log"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Quiz 1: General Mathematics")
+        self.assertContains(response, "Mia Reyes")
+        self.assertContains(response, "submission.updated")
+
+    def test_activity_update_rejects_duplicate_title_in_same_class(self):
+        ClassActivity.objects.create(
+            title="Quiz 2: General Mathematics",
+            subject="General Mathematics",
+            kind=ClassActivity.Kind.QUIZ,
+            term="Q2",
+            school_year="2025-2026",
+            grade_level="11",
+            strand="STEM",
+            section="Galileo",
+            due_date=date(2026, 2, 1),
+            max_score=100,
+            created_by=self.teacher,
+        )
+        response = self.client.post(
+            reverse("activity_update", kwargs={"pk": self.activity.pk}),
+            {
+                "title": "Quiz 2: General Mathematics",
+                "subject": "General Mathematics",
+                "kind": "QUIZ",
+                "term": "Q2",
+                "school_year": "2025-2026",
+                "grade_level": "11",
+                "strand": "STEM",
+                "section": "Galileo",
+                "due_date": "2026-02-01",
+                "max_score": "100",
+                "description": "",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "May existing activity ka nang may parehong title")
+        self.activity.refresh_from_db()
+        self.assertEqual(self.activity.title, "Quiz 1: General Mathematics")
+
+    def test_activity_create_notifies_linked_students_and_guardians(self):
+        student_user = User.objects.create_user(
+            "records_student", "student@risel", "pass", role=User.Role.STUDENT
+        )
+        guardian_user = User.objects.create_user(
+            "records_parent", "parent@risel", "pass", role=User.Role.PARENT
+        )
+        self.own.user = student_user
+        self.own.save(update_fields=["user"])
+        guardian = Guardian.objects.create(
+            user=guardian_user,
+            relationship=Guardian.Relationship.MOTHER,
+            phone="09170000000",
+        )
+        guardian.students.add(self.own)
+
+        response = self.client.post(
+            reverse("activity_create"),
+            {
+                "title": "Notified Activity",
+                "subject": "General Mathematics",
+                "kind": "ASSIGNMENT",
+                "term": "Q2",
+                "school_year": "2025-2026",
+                "grade_level": "11",
+                "strand": "STEM",
+                "section": "Galileo",
+                "due_date": (timezone.localdate() + timedelta(days=3)).isoformat(),
+                "max_score": "20",
+                "description": "",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        activity = ClassActivity.objects.get(title="Notified Activity")
+        for user, link in (
+            (student_user, reverse("student_dashboard")),
+            (guardian_user, reverse("student_detail", kwargs={"pk": self.own.pk})),
+        ):
+            notification = Notification.objects.get(
+                user=user, kind=Notification.Kind.ACTIVITY
+            )
+            self.assertEqual(notification.student, self.own)
+            self.assertIn(activity.title, notification.title)
+            self.assertEqual(notification.link, link)
+
+    def test_late_grace_view_saves_as_submitted(self):
+        SystemSetting.objects.update_or_create(
+            key="late_grace_days", defaults={"value": "2"}
+        )
+        self.activity.due_date = timezone.localdate() - timedelta(days=1)
+        self.activity.save(update_fields=["due_date"])
+        response = self.client.post(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk}),
+            {
+                "student_ids": [self.own.pk],
+                f"state_{self.own.pk}": "DONE",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        own = ActivitySubmission.objects.get(activity=self.activity, student=self.own)
+        self.assertEqual(own.status, ActivitySubmission.Status.SUBMITTED)
+
+    def test_activity_list_pending_excludes_done_and_excused(self):
+        self.activity.due_date = timezone.localdate() + timedelta(days=4)
+        self.activity.save(update_fields=["due_date"])
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.own
+        ).update(status=ActivitySubmission.Status.GRADED, score=9)
+        response = self.client.get(reverse("activity_list"))
+        row = next(
+            activity
+            for activity in response.context["activities"]
+            if activity.pk == self.activity.pk
+        )
+        self.assertEqual(row.completed_count, 1)
+        self.assertEqual(row.pending_count, 1)
+        self.assertEqual(row.missing_count, 0)
+
+        ActivitySubmission.objects.filter(
+            activity=self.activity, student=self.classmate
+        ).update(status=ActivitySubmission.Status.EXCUSED)
+        response = self.client.get(reverse("activity_list"))
+        row = next(
+            activity
+            for activity in response.context["activities"]
+            if activity.pk == self.activity.pk
+        )
+        self.assertEqual(row.excused_count, 1)
+        self.assertEqual(row.pending_count, 0)
+        self.assertEqual(row.missing_count, 0)
+        self.assertEqual(row.completion_rate, 50.0)
 
     def test_report_card_shows_grades_attendance_and_activities(self):
         ActivitySubmission.objects.filter(
@@ -1871,3 +2858,180 @@ class RecordsFeatureTests(TestCase):
         self.client.login(username="records_parent2", password="pass")
         response = self.client.get(reverse("attendance_list"))
         self.assertEqual(response.status_code, 403)
+
+class SystemFlowTests(TestCase):
+    """Priority system flows: teacher Today, data health, exports, rollover."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            "flow_admin", "flowadmin@risel", "pass", role=User.Role.ADMIN
+        )
+        self.teacher = User.objects.create_user(
+            "flow_teacher", "flowteacher@risel", "pass", role=User.Role.TEACHER
+        )
+        self.grade11 = Student.objects.create(
+            lrn="136400090001",
+            first_name="Ana",
+            last_name="Lopez",
+            sex="F",
+            birth_date=date(2009, 5, 5),
+            grade_level="11",
+            strand="STEM",
+            section="Galileo",
+            school_year="2025-2026",
+        )
+        self.grade12 = Student.objects.create(
+            lrn="136400090002",
+            first_name="Ben",
+            last_name="Santos",
+            sex="M",
+            birth_date=date(2008, 6, 6),
+            grade_level="12",
+            strand="ABM",
+            section="Keynes",
+            school_year="2025-2026",
+        )
+        self.unassigned = Student.objects.create(
+            lrn="136400090003",
+            first_name="Cara",
+            last_name="Diaz",
+            sex="F",
+            birth_date=date(2009, 7, 7),
+            grade_level="11",
+            strand="STEM",
+            section="Galileo",
+            school_year="2025-2026",
+        )
+        self.teacher.taught_students.add(self.grade11, self.grade12)
+        self.activity = ClassActivity.objects.create(
+            title="Today Quiz",
+            subject="General Mathematics",
+            kind=ClassActivity.Kind.QUIZ,
+            term="Q2",
+            school_year="2025-2026",
+            grade_level="11",
+            strand="STEM",
+            section="Galileo",
+            due_date=timezone.localdate(),
+            max_score=20,
+            created_by=self.teacher,
+        )
+        ActivitySubmission.objects.create(
+            activity=self.activity,
+            student=self.grade11,
+            status=ActivitySubmission.Status.MISSING,
+        )
+        AcademicRecord.objects.create(
+            student=self.grade11,
+            subject="General Mathematics",
+            school_year="2025-2026",
+            term="Q1",
+            grade=88,
+        )
+        AcademicRecord.objects.create(
+            student=self.grade11,
+            subject="General Mathematics",
+            school_year="2025-2026",
+            term="Q2",
+            grade=92,
+        )
+        self.prediction = RiskPrediction.objects.create(
+            student=self.grade11,
+            school_year="2025-2026",
+            term="Q2",
+            risk_level=RiskPrediction.RiskLevel.HIGH,
+            risk_score=0.91,
+            probability=0.9300,
+            model_version="test",
+        )
+
+    def test_teacher_dashboard_shows_today_panel(self):
+        self.client.login(username="flow_teacher", password="pass")
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Activities due today")
+        self.assertContains(response, "Today Quiz")
+        self.assertContains(response, "Attendance not recorded today")
+
+    def test_data_health_is_admin_only_and_lists_missing_links(self):
+        self.client.login(username="flow_teacher", password="pass")
+        self.assertEqual(self.client.get(reverse("data_health")).status_code, 403)
+
+        self.client.logout()
+        self.client.login(username="flow_admin", password="pass")
+        response = self.client.get(reverse("data_health"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "No teacher assigned")
+        self.assertContains(response, "Cara Diaz")
+        self.assertContains(response, "No risk prediction yet")
+
+    def test_report_card_export_returns_csv(self):
+        self.client.login(username="flow_teacher", password="pass")
+        response = self.client.get(
+            reverse("report_card_export", kwargs={"pk": self.grade11.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        body = response.content.decode("utf-8-sig")
+        self.assertIn("Learning Area,Q1,Q2,Q3,Q4,Final,Remarks", body)
+        self.assertIn("General Mathematics", body)
+        self.assertIn("88", body)
+
+    def test_recommendation_roster_export_returns_high_risk_csv(self):
+        self.client.login(username="flow_teacher", password="pass")
+        response = self.client.get(reverse("recommendation_export"))
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode("utf-8-sig")
+        self.assertIn("Student,LRN,Grade level,Strand,Section", body)
+        self.assertIn("Ana Lopez", body)
+        self.assertIn("Academic tutoring", body)
+
+    def test_rollover_is_admin_only_and_requires_confirmation(self):
+        url = reverse("rollover")
+        self.client.login(username="flow_teacher", password="pass")
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        self.client.logout()
+        self.client.login(username="flow_admin", password="pass")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Grade 11 preview")
+
+        response = self.client.post(
+            url, {"next_year": "2026-2027", "confirm": "yes"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.grade11.refresh_from_db()
+        self.assertEqual(self.grade11.grade_level, "11")
+
+    def test_rollover_promotes_grade_11_and_graduates_grade_12(self):
+        self.client.login(username="flow_admin", password="pass")
+        response = self.client.post(
+            reverse("rollover"),
+            {"next_year": "2026-2027", "confirm": "ROLLOVER"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.grade11.refresh_from_db()
+        self.grade12.refresh_from_db()
+        self.unassigned.refresh_from_db()
+        self.assertEqual(self.grade11.grade_level, "12")
+        self.assertEqual(self.grade11.school_year, "2026-2027")
+        self.assertEqual(
+            self.grade12.enrollment_status, Student.EnrollmentStatus.GRADUATED
+        )
+        self.assertEqual(self.unassigned.grade_level, "12")
+        self.assertEqual(self.unassigned.school_year, "2026-2027")
+        self.assertEqual(
+            SystemSetting.objects.get(key="school_year").value, "2026-2027"
+        )
+        log = ActivityLog.objects.get(action="system.rollover")
+        self.assertIn("2 promoted", log.details)
+        self.assertIn("1 graduated", log.details)
+
+        self.client.logout()
+        self.client.login(username="flow_teacher", password="pass")
+        response = self.client.get(
+            reverse("activity_detail", kwargs={"pk": self.activity.pk})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Ana Lopez")

@@ -1,5 +1,5 @@
 # RISE: A Web-Based AI-Assisted Predictive Analytics System for Student Academic Performance Analysis and Early Intervention in Guimba Senior High School
-# Python 3.14.3 — all versions pinned for reproducible deploys.
+# Python 3.14.3 - all versions pinned for reproducible deploys.
 
 # --- Web framework ---
 Django==6.0.2

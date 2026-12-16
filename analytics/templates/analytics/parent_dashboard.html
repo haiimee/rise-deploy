@@ -24,6 +24,7 @@
             <th>Name</th>
             <th>Grade / Strand</th>
             <th>Section</th>
+            <th>Missing work</th>
             <th>Risk Level</th>
             <th>Consent</th>
             <th></th>
@@ -35,6 +36,14 @@
             <td><strong>{{ row.student.full_name }}</strong></td>
             <td>Grade {{ row.student.grade_level }} &middot; {{ row.student.strand }}</td>
             <td>{{ row.student.section }}</td>
+            <td>
+                {% if row.missing_count %}
+                <span class="badge badge-high">{{ row.missing_count }} missing</span>
+                {% else %}
+                <span class="badge badge-low">None</span>
+                {% endif %}
+                {% if row.pending_count %}<span class="row-sub">{{ row.pending_count }} not yet due</span>{% endif %}
+            </td>
             <td>
                 {% if row.prediction %}
                 <span class="badge badge-{{ row.prediction.risk_level|lower }}">{{ row.prediction.risk_level }}</span>

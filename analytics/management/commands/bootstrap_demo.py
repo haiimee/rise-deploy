@@ -48,7 +48,7 @@ class Command(BaseCommand):
         model_path = Path(settings.BASE_DIR) / "ml_models" / "model.joblib"
 
         if not Student.objects.exists():
-            self.stdout.write("No students found — seeding demo data...")
+            self.stdout.write("No students found - seeding demo data...")
             call_command(
                 "seed_demo_data",
                 count=options["count"],
@@ -56,36 +56,36 @@ class Command(BaseCommand):
                 term=term,
             )
         else:
-            self.stdout.write("Students already present — skipping student seed.")
+            self.stdout.write("Students already present - skipping student seed.")
 
         # Seeding is idempotent, but skipping it entirely keeps cold starts fast
         # when the pre-seeded demo database was restored.
         if not AttendanceRecord.objects.exists() or not ClassActivity.objects.exists():
             call_command("seed_records_demo", school_year=school_year, term=term)
         else:
-            self.stdout.write("Attendance/activities already present — skipping records seed.")
+            self.stdout.write("Attendance/activities already present - skipping records seed.")
 
         if not model_path.exists():
-            self.stdout.write("No saved model — training...")
+            self.stdout.write("No saved model - training...")
             call_command(
                 "train_model",
                 school_year=school_year,
                 term=term,
             )
         else:
-            self.stdout.write("Saved model found — skipping training.")
+            self.stdout.write("Saved model found - skipping training.")
 
         if not RiskPrediction.objects.filter(
             school_year=school_year, term=term
         ).exists():
             call_command("run_predictions", school_year=school_year, term=term)
         else:
-            self.stdout.write("Predictions already present — skipping scoring.")
+            self.stdout.write("Predictions already present - skipping scoring.")
 
         if options["skip_accounts"]:
             self.stdout.write("Skipping demo accounts (--skip-accounts).")
         elif User.objects.filter(username="admin").exists():
-            self.stdout.write("Demo accounts already present — skipping account seed.")
+            self.stdout.write("Demo accounts already present - skipping account seed.")
         else:
             call_command(
                 "seed_demo_accounts",

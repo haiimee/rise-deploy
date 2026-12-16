@@ -1,7 +1,9 @@
 import json
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 from django.db.models import Avg, Count, F, Max, Q
+from django.urls import reverse
 from django.utils import timezone
 
 from .ml.features import FEATURE_COLUMNS
@@ -9,6 +11,7 @@ from .models import (
     AcademicRecord,
     ActivitySubmission,
     AttendanceRecord,
+    ClassActivity,
     Intervention,
     RiskPrediction,
     Student,
@@ -28,6 +31,10 @@ SETTING_KEYS = {
         "attendance_warning",
         "Attendance rate (%) below this triggers an alert for a student",
     ),
+    "late_grace_days": (
+        "late_grace_days",
+        "Days after the due date that still count as on time (0 - 30)",
+    ),
 }
 
 
@@ -46,6 +53,7 @@ def ensure_settings():
             "risk_threshold_high": "0.70",
             "risk_threshold_moderate": "0.40",
             "attendance_warning": "80",
+            "late_grace_days": "0",
         }
         value = defaults.get(key, "")
         if not SystemSetting.objects.filter(key=key).exists():
@@ -86,6 +94,37 @@ def notify_staff_students(kind, title, message="", link=""):
     roles = (User.Role.TEACHER, User.Role.GUIDANCE, User.Role.ADMIN)
     users = User.objects.filter(role__in=roles, is_active=True)
     return [notify_user(u, kind, title, message, link) for u in users]
+
+
+def notify_activity_created(activity, students):
+    """Notify linked student and guardian accounts about a new activity."""
+    from accounts.models import User
+    from .models import Notification
+
+    recipients = {}
+    for student in students:
+        if student.user_id:
+            recipients.setdefault(student.user_id, (student.user, student))
+        for guardian in student.guardians.select_related("user"):
+            recipients.setdefault(guardian.user_id, (guardian.user, student))
+
+    created = []
+    for user, student in recipients.values():
+        if user.role == User.Role.STUDENT:
+            link = reverse("student_dashboard")
+        else:
+            link = reverse("student_detail", kwargs={"pk": student.pk})
+        created.append(
+            notify_user(
+                user,
+                Notification.Kind.ACTIVITY,
+                f"New activity: {activity.title}",
+                f"{activity.subject} · due {activity.due_date.strftime('%b %d, %Y')}",
+                link=link,
+                student=student,
+            )
+        )
+    return created
 
 
 def unread_notification_count(user):
@@ -495,6 +534,80 @@ def weakest_subjects(limit=5, scope=None):
     return rows[:limit]
 
 
+def teacher_subject_rows(user, scope=None):
+    """Subjects linked to a teacher, with the evidence available today.
+
+    RISE has no dedicated teaching-load table yet, so this combines the two
+    signals that identify a teacher's subjects: activities they created and
+    grade records for students assigned to them. Rows with their own
+    activities are listed first; grade-only rows are marked ``has_grades`` so
+    the UI can describe them honestly.
+    """
+    rows = {}
+    for subject_row in subject_risk_rows(scope):
+        rows[subject_row["subject"]] = {
+            **subject_row,
+            "activity_count": 0,
+            "sections": [],
+            "has_grades": True,
+        }
+
+    activities = ClassActivity.objects.filter(created_by=user)
+    activity_totals = (
+        activities.values("subject")
+        .annotate(activity_count=Count("id"))
+        .order_by("subject")
+    )
+    for activity_row in activity_totals:
+        subject = activity_row["subject"]
+        entry = rows.setdefault(
+            subject,
+            {
+                "subject": subject,
+                "student_count": 0,
+                "at_risk_count": 0,
+                "high_count": 0,
+                "moderate_count": 0,
+                "low_count": 0,
+                "avg_grade": None,
+                "at_risk_rate": 0.0,
+                "levels_by_student": {},
+                "activity_count": 0,
+                "sections": [],
+                "has_grades": False,
+            },
+        )
+        entry["activity_count"] = activity_row["activity_count"]
+
+    section_rows = (
+        activities.order_by(
+            "subject", "school_year", "grade_level", "strand", "section"
+        )
+        .values("subject", "school_year", "grade_level", "strand", "section")
+        .distinct()
+    )
+    for section_row in section_rows:
+        entry = rows.get(section_row["subject"])
+        if entry is None:
+            continue
+        label = (
+            f"Grade {section_row['grade_level']} {section_row['strand']}"
+            f" · {section_row['section']}"
+        )
+        if label not in entry["sections"]:
+            entry["sections"].append(label)
+
+    result = list(rows.values())
+    result.sort(
+        key=lambda row: (
+            -row["activity_count"],
+            -row["at_risk_count"],
+            row["subject"].lower(),
+        )
+    )
+    return result
+
+
 def subject_overview(subject, scope=None):
     """Detailed overview and intervention plan for one subject."""
     wanted = next(
@@ -756,6 +869,9 @@ def grade_trend_points(student):
 
 
 def current_school_year():
+    configured = get_setting("school_year", "")
+    if configured:
+        return configured
     year = RiskPrediction.objects.order_by("-predicted_at").values_list(
         "school_year", flat=True
     ).first()
@@ -764,6 +880,141 @@ def current_school_year():
             "school_year", flat=True
         ).first()
     return year or "2025-2026"
+
+
+def next_school_year(year=None):
+    """Return the school year after ``year`` (or the current one)."""
+    year = year or current_school_year()
+    try:
+        start = int(str(year).split("-")[0])
+    except (TypeError, ValueError):
+        start = 2025
+    return f"{start + 1}-{start + 2}"
+
+
+def teacher_today(user, scope):
+    """Return the teacher's actionable work for today and the next week."""
+    today = timezone.localdate()
+    week_end = today + timedelta(days=7)
+    activities = ClassActivity.objects.filter(
+        Q(created_by=user) | Q(submissions__student__in=scope)
+    ).distinct()
+
+    def summarize(activity):
+        roster_count = scope.filter(
+            Q(
+                grade_level=activity.grade_level,
+                strand=activity.strand,
+                section=activity.section,
+                school_year=activity.school_year,
+            )
+            | Q(activity_submissions__activity=activity)
+        ).distinct().count()
+        summary = summarize_submissions(
+            ActivitySubmission.objects.filter(activity=activity, student__in=scope)
+        )
+        missing = max(roster_count - summary["completed"] - summary["excused"], 0)
+        return {
+            "activity": activity,
+            "roster_count": roster_count,
+            "completed": summary["completed"],
+            "missing": missing,
+        }
+
+    due_today = [
+        summarize(activity)
+        for activity in activities.filter(due_date=today).order_by(
+            "subject", "title"
+        )
+    ]
+    overdue = [
+        summarize(activity)
+        for activity in activities.filter(
+            due_date__lt=today, due_date__gte=today - timedelta(days=30)
+        ).order_by("-due_date", "subject")[:20]
+    ]
+    overdue = [row for row in overdue if row["missing"]]
+    upcoming = [
+        summarize(activity)
+        for activity in activities.filter(
+            due_date__gt=today, due_date__lte=week_end
+        ).order_by("due_date", "subject")[:20]
+    ]
+
+    recorded = {
+        (row["student__grade_level"], row["student__strand"], row["student__section"])
+        for row in AttendanceRecord.objects.filter(
+            date=today, student__in=scope
+        ).values(
+            "student__grade_level", "student__strand", "student__section"
+        )
+    }
+    classes = list(
+        scope.filter(enrollment_status=Student.EnrollmentStatus.ENROLLED)
+        .values("grade_level", "strand", "section")
+        .annotate(total=Count("pk"))
+        .order_by("grade_level", "strand", "section")
+    )
+    attendance_gaps = [
+        row
+        for row in classes
+        if (row["grade_level"], row["strand"], row["section"]) not in recorded
+    ]
+
+    return {
+        "today": today,
+        "due_today": due_today[:6],
+        "due_today_count": len(due_today),
+        "due_today_missing": sum(row["missing"] for row in due_today),
+        "overdue": overdue[:6],
+        "overdue_count": len(overdue),
+        "overdue_missing": sum(row["missing"] for row in overdue),
+        "upcoming": upcoming[:6],
+        "upcoming_count": len(upcoming),
+        "attendance_gaps": attendance_gaps[:6],
+        "attendance_gap_count": len(attendance_gaps),
+    }
+
+
+def report_card_rows(student, school_year):
+    """Return quarter rows, subject rows, and the general average."""
+    terms = [value for value, _label in AcademicRecord.Term.choices]
+    records = student.academic_records.filter(school_year=school_year).order_by(
+        "subject", "term"
+    )
+    subjects = {}
+    for record in records:
+        row = subjects.setdefault(
+            record.subject,
+            {"subject": record.subject, "grades": {}},
+        )
+        row["grades"][record.term] = record.grade
+
+    subject_rows = []
+    finals = []
+    for subject in sorted(subjects):
+        row = subjects[subject]
+        values = [row["grades"].get(term) for term in terms]
+        present = [value for value in values if value is not None]
+        final = None
+        if present:
+            final = (sum(present) / len(present)).quantize(Decimal("0.01"))
+            finals.append(final)
+        subject_rows.append(
+            {
+                "subject": subject,
+                "q1": row["grades"].get("Q1"),
+                "q2": row["grades"].get("Q2"),
+                "q3": row["grades"].get("Q3"),
+                "q4": row["grades"].get("Q4"),
+                "final": final,
+                "passed": final is not None and final >= Decimal("75"),
+            }
+        )
+    general_average = None
+    if finals:
+        general_average = (sum(finals) / len(finals)).quantize(Decimal("0.01"))
+    return terms, subject_rows, general_average
 
 
 def summarize_attendance(records):
@@ -789,6 +1040,46 @@ def summarize_attendance(records):
         "total": total,
         "rate": round(attended / total * 100, 1) if total else 0,
     }
+
+
+def activity_grace_days(activity):
+    """Return the activity override, falling back to the school-wide setting."""
+    override = getattr(activity, "late_grace_days", None)
+    if override is not None:
+        return max(0, min(int(override), 30))
+    try:
+        return max(0, int(get_setting("late_grace_days", "0") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def automatic_submission_status(
+    activity,
+    *,
+    score=None,
+    received=False,
+    excused=False,
+    received_on=None,
+):
+    """Return the submission status implied by the activity deadline.
+
+    A score or a received tick means the work was turned in. Work first
+    recorded after the due date plus the configured grace period is late;
+    ungraded work on or before the deadline is submitted; blank work stays
+    missing. Excused is an explicit exception and always wins.
+    """
+    if excused:
+        return ActivitySubmission.Status.EXCUSED
+    if score is None and not received:
+        return ActivitySubmission.Status.MISSING
+    grace_days = activity_grace_days(activity)
+    deadline = activity.due_date + timedelta(days=grace_days)
+    received_on = received_on or timezone.localdate()
+    if received_on > deadline:
+        return ActivitySubmission.Status.LATE
+    if score is not None:
+        return ActivitySubmission.Status.GRADED
+    return ActivitySubmission.Status.SUBMITTED
 
 
 def summarize_submissions(submissions):

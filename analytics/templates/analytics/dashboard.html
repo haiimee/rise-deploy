@@ -33,6 +33,159 @@
     </div>
 </div>
 
+{% if teacher_today %}
+<div class="section" id="today">
+    <div class="section-header">
+        <h2>{% icon 'calendar' size=17 %} Today</h2>
+        <span class="muted">{{ teacher_today.today|date:"l, F j, Y" }}</span>
+    </div>
+    <div class="stats-grid today-stats">
+        <div class="stat">
+            <span class="stat-ico">{% icon 'notes' size=20 %}</span>
+            <div class="value">{{ teacher_today.due_today_count }}</div>
+            <div class="label">Activities due today</div>
+            {% if teacher_today.due_today_missing %}<span class="row-sub">{{ teacher_today.due_today_missing }} missing submission{{ teacher_today.due_today_missing|pluralize }}</span>{% endif %}
+        </div>
+        <div class="stat high-risk">
+            <span class="stat-ico">{% icon 'alert' size=20 %}</span>
+            <div class="value">{{ teacher_today.overdue_count }}</div>
+            <div class="label">Overdue with missing work</div>
+            {% if teacher_today.overdue_missing %}<span class="row-sub">{{ teacher_today.overdue_missing }} student record{{ teacher_today.overdue_missing|pluralize }}</span>{% endif %}
+        </div>
+        <div class="stat">
+            <span class="stat-ico">{% icon 'clock' size=20 %}</span>
+            <div class="value">{{ teacher_today.upcoming_count }}</div>
+            <div class="label">Due in the next 7 days</div>
+        </div>
+        <div class="stat warn">
+            <span class="stat-ico">{% icon 'calendar' size=20 %}</span>
+            <div class="value">{{ teacher_today.attendance_gap_count }}</div>
+            <div class="label">Classes without attendance today</div>
+        </div>
+    </div>
+
+    {% if teacher_today.due_today or teacher_today.overdue %}
+    <div class="today-columns">
+        <div class="card">
+            <div class="section-header">
+                <h3>Due today</h3>
+                <a class="btn btn-secondary btn-small" href="{% url 'activity_list' %}">All activities</a>
+            </div>
+            {% if teacher_today.due_today %}
+            <table class="compact-table no-card-table">
+                <thead><tr><th>Activity</th><th>Class</th><th class="num">Missing</th><th></th></tr></thead>
+                <tbody>
+                    {% for row in teacher_today.due_today %}
+                    <tr>
+                        <td><strong>{{ row.activity.title }}</strong><span class="row-sub">{{ row.activity.subject }}</span></td>
+                        <td>G{{ row.activity.grade_level }} {{ row.activity.strand }} {{ row.activity.section }}</td>
+                        <td class="num">{% if row.missing %}<span class="badge badge-high">{{ row.missing }}</span>{% else %}<span class="badge badge-low">0</span>{% endif %}</td>
+                        <td class="num"><a class="btn btn-secondary btn-small" href="{% url 'activity_detail' row.activity.pk %}?status=MISSING">Open</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="muted">Nothing is due today.</p>
+            {% endif %}
+        </div>
+        <div class="card">
+            <div class="section-header">
+                <h3>Overdue with missing work</h3>
+                <span class="muted">Last 30 days</span>
+            </div>
+            {% if teacher_today.overdue %}
+            <table class="compact-table no-card-table">
+                <thead><tr><th>Activity</th><th>Due</th><th class="num">Missing</th><th></th></tr></thead>
+                <tbody>
+                    {% for row in teacher_today.overdue %}
+                    <tr>
+                        <td><strong>{{ row.activity.title }}</strong><span class="row-sub">{{ row.activity.subject }} &middot; G{{ row.activity.grade_level }} {{ row.activity.strand }} {{ row.activity.section }}</span></td>
+                        <td>{{ row.activity.due_date|date:"M j" }}</td>
+                        <td class="num"><span class="badge badge-high">{{ row.missing }}</span></td>
+                        <td class="num"><a class="btn btn-secondary btn-small" href="{% url 'activity_detail' row.activity.pk %}?status=MISSING">Open</a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="muted">No overdue activities with missing work.</p>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if teacher_today.attendance_gaps %}
+    <div class="card">
+        <div class="section-header">
+            <h3>Attendance not recorded today</h3>
+            <span class="muted">Open a class to record attendance</span>
+        </div>
+        <div class="attendance-gap-list">
+            {% for gap in teacher_today.attendance_gaps %}
+            <a class="attendance-gap" href="{% url 'attendance_list' %}?date={{ teacher_today.today|date:'Y-m-d' }}&amp;grade_level={{ gap.grade_level }}&amp;strand={{ gap.strand }}&amp;section={{ gap.section|urlencode }}">
+                {% icon 'calendar' size=15 %}
+                <span>Grade {{ gap.grade_level }} &middot; {{ gap.strand }} {{ gap.section }}</span>
+                <span class="badge badge-neutral">{{ gap.total }} student{{ gap.total|pluralize }}</span>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if user.role == 'TEACHER' %}
+<div class="section" id="my-subjects">
+    <div class="section-header">
+        <h2>{% icon 'school' size=17 %} My Subjects</h2>
+        <span class="muted">From activities you created and grades of your assigned students</span>
+    </div>
+    {% if teacher_subjects %}
+    <div class="my-subject-grid">
+        {% for row in teacher_subjects %}
+        <article class="my-subject-card">
+            <div class="my-subject-card-head">
+                <h3>{{ row.subject }}</h3>
+                {% if row.activity_count %}
+                <span class="badge badge-low">{{ row.activity_count }} activit{{ row.activity_count|pluralize:"y,ies" }}</span>
+                {% endif %}
+            </div>
+            <p class="my-subject-meta">
+                {% if row.has_grades %}
+                    {{ row.student_count }} student{{ row.student_count|pluralize }} with grades
+                    &middot; {{ row.at_risk_count }} at risk
+                {% else %}
+                    No grade records yet
+                {% endif %}
+            </p>
+            {% if row.sections %}
+            <div class="subject-section-chips">
+                {% for section in row.sections %}<span class="subject-chip">{{ section }}</span>{% endfor %}
+            </div>
+            {% endif %}
+            <div class="my-subject-actions">
+                {% if row.has_grades %}
+                <a class="btn btn-secondary btn-small" href="{% url 'student_list' %}?subject={{ row.subject|urlencode }}">View students</a>
+                <a class="btn btn-secondary btn-small" href="{% url 'subject_overview' row.subject %}">Overview</a>
+                {% endif %}
+                {% if row.activity_count %}
+                <a class="btn btn-secondary btn-small" href="{% url 'activity_list' %}?subject={{ row.subject|urlencode }}">Activities</a>
+                {% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    <p class="muted subject-note">{% icon 'info' size=13 %} Subjects are inferred from your own activities and your students' grade records, not yet from an official teaching-load assignment.</p>
+    {% else %}
+    <div class="card empty-state">
+        <p class="muted">No subjects linked yet. Create an activity or ask an administrator to assign students and grades.</p>
+        <a class="btn btn-secondary btn-small" href="{% url 'activity_create' %}">{% icon 'plus' size=14 %} Create an activity</a>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
 <div class="section">
     <h2>Risk Distribution</h2>
     <div class="card">

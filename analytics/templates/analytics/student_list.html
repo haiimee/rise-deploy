@@ -6,7 +6,7 @@
 <div class="page-head">
     <div>
         <h1>{% icon 'students' size=24 class_='page-title-ico' %}My Students</h1>
-        <p class="sub">Search, filter, and sort your students by risk level.</p>
+        <p class="sub">Search and filter your students by subject, section, strand, or risk level.</p>
     </div>
     <div class="actions">
         <a class="btn btn-secondary" href="{% url 'student_import' %}">{% icon 'upload' size=15 %} Import CSV</a>
@@ -18,12 +18,13 @@
 <div class="filter-card">
     <div class="filter-head">
         {% icon 'filter' size=15 %} <span>Filters</span>
-        {% if filters.q or filters.grade_level or filters.strand or filters.section %}
+        {% if filters.q or filters.grade_level or filters.strand or filters.section or filters.subject %}
         <span class="filter-chips">
             {% if filters.q %}<span class="filter-chip">Search: {{ filters.q }}</span>{% endif %}
             {% if filters.grade_level %}<span class="filter-chip">Grade {{ filters.grade_level }}</span>{% endif %}
             {% if filters.strand %}<span class="filter-chip">{{ filters.strand }}</span>{% endif %}
             {% if filters.section %}<span class="filter-chip">{{ filters.section }}</span>{% endif %}
+            {% if filters.subject %}<span class="filter-chip">{{ filters.subject }}</span>{% endif %}
         </span>
         {% endif %}
         <span class="filter-hint">Dropdowns update the table instantly</span>
@@ -32,6 +33,15 @@
         <div class="filter-field filter-field-search">
             <label for="student-q">Search student</label>
             <input id="student-q" type="text" name="q" value="{{ filters.q }}" placeholder="Name or LRN...">
+        </div>
+        <div class="filter-field">
+            <label for="student-subject">Subject</label>
+            <select id="student-subject" name="subject">
+                <option value="">All subjects</option>
+                {% for subject in subjects %}
+                <option value="{{ subject }}" {% if filters.subject == subject %}selected{% endif %}>{{ subject }}</option>
+                {% endfor %}
+            </select>
         </div>
         <div class="filter-field">
             <label for="student-grade">Grade level</label>

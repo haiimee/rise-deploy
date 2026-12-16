@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Archive Activity | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'activity_list' %}">Activities</a><span class="crumb-sep">/</span><a href="{% url 'activity_detail' activity.pk %}">{{ activity.title }}</a><span class="crumb-sep">/</span>Archive{% endblock %}
+{% block content %}
+<div class="page-head page-head-form">
+    <div>
+        <h1>{% icon 'alert' size=24 class_='page-title-ico' %}Archive Activity</h1>
+        <p class="sub">This hides the activity from lists and reports while keeping every submission, score, and remark safe.</p>
+    </div>
+</div>
+
+<div class="form-card">
+    <div class="form-alert" role="alert">
+        {% icon 'alert' size=16 %}
+        <div>
+            <strong>{{ activity.title }}</strong><br>
+            {{ activity.subject }} &middot; Grade {{ activity.grade_level }} {{ activity.strand }} {{ activity.section }} &middot; due {{ activity.due_date|date:"F j, Y" }}
+        </div>
+    </div>
+
+    <p>
+        Archiving keeps <strong>{{ submission_count }} submission record{{ submission_count|pluralize }}</strong>
+        and removes the activity from active lists and reports. You can restore it later from
+        <a href="{% url 'activity_archived_list' %}">Archived Activities</a>.
+    </p>
+    <p class="muted">If you only need to correct the title, due date, or score total, use <a href="{% url 'activity_update' activity.pk %}">Edit activity</a> instead.</p>
+
+    <form method="post">
+        {% csrf_token %}
+        <div class="form-actions">
+            <button type="submit" class="btn">{% icon 'x' size=15 %} Archive activity</button>
+            <a class="btn btn-secondary" href="{% url 'activity_detail' activity.pk %}">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

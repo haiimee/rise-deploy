@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Data Health | RISE{% endblock %}
+{% block breadcrumb %}Data Health{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'alert' size=24 class_='page-title-ico' %}Data Health</h1>
+        <p class="sub">Find missing or stale records before they weaken risk predictions and reports &mdash; SY {{ school_year }}.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'settings' %}">{% icon 'settings' size=15 %} Settings</a>
+        <a class="btn btn-secondary" href="{% url 'school_report' %}">{% icon 'report' size=15 %} School Report</a>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat">
+        <span class="stat-ico">{% icon 'students' size=20 %}</span>
+        <div class="value">{{ student_count }}</div>
+        <div class="label">Student records</div>
+    </div>
+    <div class="stat good">
+        <span class="stat-ico">{% icon 'check' size=20 %}</span>
+        <div class="value">{{ predicted_count }}</div>
+        <div class="label">With a risk prediction</div>
+    </div>
+    <div class="stat high-risk">
+        <span class="stat-ico">{% icon 'alert' size=20 %}</span>
+        <div class="value">{{ issue_count }}</div>
+        <div class="label">Checks with findings</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'notes' size=20 %}</span>
+        <div class="value">{{ archived_count }}</div>
+        <div class="label">Archived activities</div>
+    </div>
+</div>
+
+<div class="section">
+    <div class="section-header">
+        <h2>Record checks</h2>
+        <span class="muted">Each card lists up to 6 students; counts cover every match.</span>
+    </div>
+    <div class="data-health-grid">
+        {% for row in rows %}
+        <article class="card data-health-card{% if row.count %} is-warning{% endif %}">
+            <div class="data-health-head">
+                <h3>{{ row.title }}</h3>
+                <span class="badge {% if row.count %}badge-high{% else %}badge-low{% endif %}">{{ row.count }}</span>
+            </div>
+            <p class="muted">{{ row.description }}</p>
+            {% if row.students %}
+            <ul class="compact-list data-health-list">
+                {% for student in row.students %}
+                <li>
+                    <a href="{% url 'student_detail' student.pk %}">{{ student.full_name }}</a>
+                    <span class="muted">{{ student.lrn }} &middot; G{{ student.grade_level }} {{ student.strand }} {{ student.section }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="data-health-ok">{% icon 'check' size=14 %} All clear</p>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </div>
+</div>
+
+{% if archived_count %}
+<div class="card">
+    <div class="section-header">
+        <h2>Archived activities</h2>
+        <span class="muted">{{ archived_count }} hidden from lists and reports</span>
+    </div>
+    <p class="muted">Archived activities keep their submissions and scores. Restore one if it should appear again.</p>
+    <a class="btn btn-secondary" href="{% url 'activity_archived_list' %}">{% icon 'refresh' size=15 %} Open Archived Activities</a>
+</div>
+{% endif %}
+{% endblock %}

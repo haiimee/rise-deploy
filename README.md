@@ -1,13 +1,70 @@
-# RISE: A Web-Based AI-Assisted Predictive Analytics System for Student Academic Performance Analysis and Early Intervention in Guimba Senior High School in Guimba Senior High School
+# RISE: A Web-Based AI-Assisted Predictive Analytics System for Student Academic Performance Analysis and Early Intervention in Guimba Senior High School
 
-**R**isk assessment & **I**ntervention **S**ystem for **E**arly warning
-Web-Based AI-Assisted Predictive Analytics System for Student Academic Performance Analysis and Early Intervention in Guimba Senior High School
-**Guimba Senior High School**
+**R**isk assessment & **I**ntervention **S**ystem for **E**arly warning  
+Guimba Senior High School · Senior High School Capstone Project
 
-RISE is a web application that predicts which senior high school students are at risk of academic failure and guides early intervention. It uses machine learning (scikit-learn Random Forest) on attendance, class participation, homework completion, conduct, and grade data to produce a **risk score** per student per quarter, visible to teachers, guidance counselors, parents, and students according to their role.
+> Repository: [github.com/Risecaps/rise](https://github.com/Risecaps/rise)
 
-> **Deploying from GitHub:** this copy is ready to push to a GitHub repository and deploy on Render's free plan in about five minutes. Follow **[DEPLOY.md](DEPLOY.md)**.
-> GitHub Pages alone cannot host this app — it only serves static files, while RISE needs Python/Django. Render (or Railway) runs the app and redeploys automatically whenever you push to GitHub.
+## Project Overview
+
+RISE is a web-based, AI-assisted predictive analytics system designed for Guimba Senior High School. It centralizes student academic records, attendance, and classroom activity data, then uses a machine-learning model to estimate each student's risk of academic failure early in the school year. Results are presented as **LOW**, **MODERATE**, or **HIGH** risk through role-based dashboards so teachers, guidance counselors, administrators, parents, and students can act before failure occurs.
+
+The system runs on a Django + SQLite stack and performs machine-learning inference on-premise. This keeps student information within the school and supports the Data Privacy Act of 2012.
+
+## Project Objectives
+
+1. Centralize student academic records, grades, attendance, and classroom activity data in one secure web-based system for Guimba Senior High School.
+2. Apply machine learning to generate early academic-risk predictions using grades, attendance, participation, homework completion, and conduct.
+3. Provide role-based dashboards and reports for administrators, teachers, guidance counselors, parents, and students.
+4. Enable teachers and guidance counselors to record, monitor, and evaluate interventions for at-risk students.
+5. Support data-driven decision-making through school reports, insights, and exportable records while safeguarding student data.
+
+## Group Members
+
+| Name |
+|---|
+| Jhames Villanueva |
+| Glaisel Anne Pico |
+| Rhea Martinez |
+| Charisma Gamboa |
+| Kristian Bien Valiente |
+
+## Technologies and Tools
+
+| Layer | Technologies / Tools |
+|---|---|
+| Backend | Python 3.14, Django 6.0.2 |
+| Machine Learning | scikit-learn (`RandomForestClassifier`), pandas, NumPy, joblib |
+| Database | SQLite |
+| Frontend | Django templates, HTML5, CSS3, JavaScript |
+| Reporting | CSV export, browser print / Save as PDF |
+| Deployment | Render (Gunicorn + WhiteNoise), `render.yaml` Blueprint |
+| Development | Git, GitHub, Visual Studio Code |
+| Quality Assurance | Django test runner, browser-based UI and overflow verification |
+| Security | Django authentication, role-based access control, CSRF protection, password hashing, local/on-premise inference |
+
+## Current Project Status
+
+**Status: Functional prototype — final testing and documentation in progress (December 2026).**
+
+A live demo is available at **https://rise-8ub3.onrender.com** (free Render instance; the first request after inactivity can take 30–60 seconds).
+
+Implemented and working:
+
+- Authentication and role-based access for Admin, Teacher, Guidance, Parent, and Student users
+- Student records, grades, attendance, class activities, and submissions
+- Machine-learning risk prediction with LOW / MODERATE / HIGH classification
+- Interventions, meetings, escalations, messages, and consent tracking
+- Dashboards, school reports, insights, report cards, and CSV exports
+- Audit log, data-health checks, activity archiving, and school-year rollover
+
+Ongoing:
+
+- Final full regression testing and browser/overflow verification
+- Backup parity and migration verification across environments
+- User acceptance testing and deployment planning
+
+The system is not yet deployed for production. The current build is a capstone prototype intended for demonstration and defense.
 
 ---
 
@@ -58,21 +115,32 @@ pip install -r requirements.txt
 # 3. Configure environment (optional — dev defaults work out of the box)
 copy .env.example .env        # Windows
 
-# 4. Migrate and seed demo data (600 synthetic students, accounts, records)
+# 4. Migrate and seed demo data (600 synthetic students)
 python manage.py migrate
-python manage.py bootstrap_demo          # idempotent: seeds, trains, predicts, accounts
-# Equivalent manual steps:
-#   python manage.py seed_demo_data --count 600
-#   python manage.py seed_records_demo
-#   python manage.py train_model
-#   python manage.py run_predictions
-#   python manage.py seed_demo_accounts
+python manage.py seed_demo_data --count 600
+python manage.py seed_records_demo       # Seed attendance + class activities/submissions
+
+# 5. Train the model and generate predictions
+python manage.py train_model
+python manage.py run_predictions
 
 # 6. Run the server
 python manage.py runserver
 ```
 
 Open http://127.0.0.1:8000 and sign in.
+
+---
+
+## Deployment (Render)
+
+RISE is deployed on Render at **https://rise-8ub3.onrender.com**. The repository
+contains a `render.yaml` Blueprint plus `build.sh` / `start.sh`, so Render can
+build and run the app without manual commands.
+
+See [`docs/DEPLOY.md`](docs/DEPLOY.md) for the full guide, including how to fix
+the common **"Render cannot connect to the repository"** error (GitHub App
+access for private org repos, or using a public Git URL).
 
 ---
 
@@ -193,12 +261,9 @@ analytics/ml/            # ML pipeline (features, dataset, train, predictor)
 analytics/management/    # seed_demo_data, train_model, run_predictions commands
 analytics/templates/     # App templates
 templates/               # Shared/base templates
-static/                  # CSS and static assets (committed in this deploy copy)
-ml_models/               # model.joblib, features.json, metrics.json (committed)
+static/                  # CSS and static assets
+ml_models/               # model.joblib, features.json, metrics.json (git-ignored)
 docs/                    # Requirements document, architecture, demo script
-render.yaml              # Render Blueprint (free-plan deployment)
-build.sh / start.sh      # Install/collectstatic, migrate/bootstrap, run Gunicorn
-DEPLOY.md                # GitHub -> Render deployment walkthrough
 ```
 
 ---
@@ -215,4 +280,4 @@ DEPLOY.md                # GitHub -> Render deployment walkthrough
 
 - No internet/cloud dependency; all inference is local.
 - Data model and flow are explained in `docs/ARCHITECTURE.md`.
-- The full test suite runs 58 tests across app features and the ML pipeline.
+- The automated test suite covers authentication, records, attendance, activities, reports, exports, system flows, and the ML pipeline.

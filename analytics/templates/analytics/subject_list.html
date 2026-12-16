@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}My Subjects | RISE{% endblock %}
+{% block breadcrumb %}My Subjects{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'school' size=24 class_='page-title-ico' %}My Subjects</h1>
+        <p class="sub">Subjects linked to you through the activities you created and the grades of your assigned students.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'dashboard' %}">{% icon 'dashboard' size=15 %} Dashboard</a>
+        <a class="btn" href="{% url 'activity_create' %}">{% icon 'plus' size=15 %} Create activity</a>
+    </div>
+</div>
+
+{% if teacher_subjects %}
+<div class="section">
+    <div class="section-header">
+        <h2>{{ teacher_subjects|length }} subject{{ teacher_subjects|length|pluralize }}</h2>
+        <span class="muted">
+            SY {{ school_year }}
+            &middot; {{ activity_total }} activit{{ activity_total|pluralize:"y,ies" }} created
+            {% if grade_subject_total %}&middot; {{ grade_subject_total }} with grade records{% endif %}
+        </span>
+    </div>
+    <div class="my-subject-grid">
+        {% for row in teacher_subjects %}
+        <article class="my-subject-card">
+            <div class="my-subject-card-head">
+                <h3>{{ row.subject }}</h3>
+                {% if row.activity_count %}
+                <span class="badge badge-low">{{ row.activity_count }} activit{{ row.activity_count|pluralize:"y,ies" }}</span>
+                {% else %}
+                <span class="badge badge-neutral">Grades only</span>
+                {% endif %}
+            </div>
+            <p class="my-subject-meta">
+                {% if row.has_grades %}
+                    {{ row.student_count }} student{{ row.student_count|pluralize }} with grades
+                    &middot; {{ row.at_risk_count }} at risk
+                {% else %}
+                    No grade records yet
+                {% endif %}
+            </p>
+            {% if row.has_grades %}
+            <p class="my-subject-meta">
+                Average grade {{ row.avg_grade }}
+                {% if row.high_count %}&middot; {{ row.high_count }} high risk{% endif %}
+            </p>
+            {% endif %}
+            {% if row.sections %}
+            <div class="subject-section-chips">
+                {% for section in row.sections %}<span class="subject-chip">{{ section }}</span>{% endfor %}
+            </div>
+            {% endif %}
+            <div class="my-subject-actions">
+                {% if row.has_grades %}
+                <a class="btn btn-secondary btn-small" href="{% url 'student_list' %}?subject={{ row.subject|urlencode }}">View students</a>
+                <a class="btn btn-secondary btn-small" href="{% url 'subject_overview' row.subject %}">Overview</a>
+                {% endif %}
+                {% if row.activity_count %}
+                <a class="btn btn-secondary btn-small" href="{% url 'activity_list' %}?subject={{ row.subject|urlencode }}">Activities</a>
+                {% endif %}
+            </div>
+        </article>
+        {% endfor %}
+    </div>
+    <p class="muted subject-note">{% icon 'info' size=13 %} Subjects are inferred from your own activities and your students' grade records, not yet from an official teaching-load assignment.</p>
+</div>
+{% else %}
+<div class="card empty-state">
+    <p class="muted">No subjects linked yet. Create an activity or ask an administrator to assign students and grades.</p>
+    <a class="btn btn-secondary btn-small" href="{% url 'activity_create' %}">{% icon 'plus' size=14 %} Create an activity</a>
+</div>
+{% endif %}
+{% endblock %}

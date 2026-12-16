@@ -9,6 +9,7 @@
         <p class="sub">High-risk students and recommended next steps &mdash; SY {{ school_year }}</p>
     </div>
     <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'recommendation_export' %}">{% icon 'download' size=15 %} Export CSV</a>
         <a class="btn btn-secondary" href="{% url 'school_report' %}">{% icon 'report' size=15 %} School Report</a>
         <button type="button" class="btn" onclick="window.print()">{% icon 'print' size=15 %} Print / Save PDF</button>
     </div>

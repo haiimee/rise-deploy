@@ -61,6 +61,10 @@ def apply_student_filters(students, filters, skip=None, extra=None):
         queryset = queryset.filter(section=filters["section"])
     if filters.get("grade_level") and skip != "grade_level":
         queryset = queryset.filter(grade_level=filters["grade_level"])
+    if filters.get("subject") and skip != "subject":
+        queryset = queryset.filter(
+            academic_records__subject=filters["subject"]
+        ).distinct()
     for lookup, value in (extra or {}).items():
         queryset = queryset.filter(**{lookup: value})
     return queryset
@@ -71,21 +75,41 @@ def distinct_values(students, field):
     return list(students.order_by(field).values_list(field, flat=True).distinct())
 
 
+def distinct_subjects(students):
+    """Ordered subjects present in the grade records of the given students."""
+    from .models import AcademicRecord
+
+    return list(
+        AcademicRecord.objects.filter(student__in=students)
+        .exclude(subject="")
+        .order_by("subject")
+        .values_list("subject", flat=True)
+        .distinct()
+    )
+
+
+def dimension_values(students, field):
+    """Available facet values for one student filter dimension."""
+    if field == "subject":
+        return distinct_subjects(students)
+    return distinct_values(students, field)
+
+
 def filtered_choices(choices, values):
     """Reduce Django choices to the given values, preserving labels."""
     labels = {str(key): label for key, label in choices}
     return [(value, labels[value]) for value in values if value in labels]
 
 
-DIMENSIONS = ("strand", "section", "grade_level")
+DIMENSIONS = ("strand", "section", "grade_level", "subject")
 
 
 def resolve_student_filters(students, filters, extra=None):
     """Return ``(filters, facets)`` with cascading student filters.
 
-    Dimension filters are accepted in ``strand -> section -> grade_level``
-    order, each checked only against values available under the filters that
-    were already accepted. This means dependent selections can be made in any
+    Dimension filters are accepted in ``strand -> section -> grade_level ->
+    subject`` order, each checked only against values available under the
+    filters that were already accepted. This means dependent selections can be made in any
     order, and a stale value (e.g. a section from another strand) is silently
     cleared instead of producing an empty table. ``facets`` holds the values
     available for each dimension given the *other* accepted filters, which is
@@ -98,7 +122,7 @@ def resolve_student_filters(students, filters, extra=None):
         value = cleaned.get(field)
         if not value:
             continue
-        available = distinct_values(
+        available = dimension_values(
             apply_student_filters(students, active, extra=extra), field
         )
         if value in available:
@@ -108,13 +132,15 @@ def resolve_student_filters(students, filters, extra=None):
 
     facets = {}
     for field in DIMENSIONS:
-        facets[field] = distinct_values(
+        if field not in cleaned:
+            continue
+        facets[field] = dimension_values(
             apply_student_filters(students, active, skip=field, extra=extra), field
         )
     return cleaned, facets
 
 
-ACTIVITY_DIMENSIONS = ("strand", "section", "grade_level")
+ACTIVITY_DIMENSIONS = ("strand", "section", "grade_level", "subject")
 
 
 def apply_activity_filters(activities, filters, skip=None, extra=None):

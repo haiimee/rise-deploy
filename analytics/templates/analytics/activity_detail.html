@@ -9,12 +9,17 @@
         <p class="sub">
             {{ activity.subject }} &middot; {{ activity.get_kind_display }} &middot; {{ activity.term }} &middot;
             Grade {{ activity.grade_level }} {{ activity.strand }} {{ activity.section }} &middot;
-            due {{ activity.due_date|date:"F j, Y" }} &middot; max score {{ activity.max_score|floatformat:2 }}
+            due {{ activity.due_date|date:"F j, Y" }} &middot; total {{ activity.max_score|floatformat:"-2" }} points
         </p>
     </div>
     <div class="actions">
         <a class="btn btn-secondary" href="{% url 'activity_list' %}">{% icon 'arrow-left' size=15 %} Activities</a>
         <a class="btn btn-secondary" href="{% url 'attendance_list' %}?date={{ activity.due_date|date:'Y-m-d' }}&amp;grade_level={{ activity.grade_level }}&amp;strand={{ activity.strand }}&amp;section={{ activity.section }}">{% icon 'calendar' size=15 %} Attendance</a>
+        <a class="btn btn-secondary" href="{% url 'activity_export' activity.pk %}">{% icon 'download' size=15 %} Export CSV</a>
+        {% if can_manage %}
+        <a class="btn btn-secondary" href="{% url 'activity_update' activity.pk %}">{% icon 'edit' size=15 %} Edit</a>
+        <a class="btn btn-secondary" href="{% url 'activity_delete' activity.pk %}">{% icon 'x' size=15 %} Archive</a>
+        {% endif %}
     </div>
 </div>
 
@@ -34,12 +39,22 @@
     <div class="stat good">
         <span class="stat-ico">{% icon 'check' size=20 %}</span>
         <div class="value">{{ summary.completed }}</div>
-        <div class="label">Completed</div>
+        <div class="label">Done</div>
+    </div>
+    <div class="stat warn">
+        <span class="stat-ico">{% icon 'clock' size=20 %}</span>
+        <div class="value">{{ summary.late }}</div>
+        <div class="label">Late</div>
     </div>
     <div class="stat high-risk">
         <span class="stat-ico">{% icon 'alert' size=20 %}</span>
         <div class="value">{{ summary.missing }}</div>
         <div class="label">Missing</div>
+    </div>
+    <div class="stat">
+        <span class="stat-ico">{% icon 'clock' size=20 %}</span>
+        <div class="value">{{ summary.pending }}</div>
+        <div class="label">Not yet due</div>
     </div>
     <div class="stat">
         <span class="stat-ico">{% icon 'consent' size=20 %}</span>
@@ -48,7 +63,7 @@
     </div>
     <div class="stat">
         <span class="stat-ico">{% icon 'target' size=20 %}</span>
-        <div class="value">{{ summary.rate }}%</div>
+        <div class="value">{{ summary.rate_display }}</div>
         <div class="label">Completion rate</div>
     </div>
 </div>
@@ -57,7 +72,7 @@
     <div class="filter-head">
         {% icon 'filter' size=15 %} <span>Filter submissions</span>
         <span class="filter-chips">
-            {% if current_status %}<span class="filter-chip">{{ current_status }}</span>{% endif %}
+            {% if current_status %}<span class="filter-chip">{{ current_status_label }}</span>{% endif %}
             {% if search %}<span class="filter-chip">Search: {{ search }}</span>{% endif %}
         </span>
         <span class="filter-hint">Dropdowns update the roster instantly</span>
@@ -83,7 +98,11 @@
     </form>
 </div>
 
-<form method="post" class="activity-submissions-form" data-no-loading>
+<form method="post" class="activity-submissions-form" data-no-loading
+      data-submission-form
+      data-due-date="{{ activity.due_date|date:'Y-m-d' }}"
+      data-grace-days="{{ late_grace_days }}"
+      data-today="{{ today|date:'Y-m-d' }}">
     {% csrf_token %}
     <input type="hidden" name="return_query" value="{{ return_query }}">
     <div class="section-header attendance-toolbar">
@@ -92,9 +111,18 @@
             <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} &middot; {{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }}</span>
         </div>
         <div class="actions">
-            <button type="button" class="btn btn-secondary btn-small" data-mark-all="SUBMITTED">Mark page submitted</button>
-            <button type="button" class="btn btn-secondary btn-small" data-mark-all="MISSING">Mark page missing</button>
+            <button type="button" class="btn btn-secondary btn-small" data-receive-page>Mark page done</button>
+            <button type="button" class="btn btn-secondary btn-small" data-paste-toggle>Paste scores</button>
             <button type="submit" class="btn">{% icon 'check' size=15 %} Save submissions</button>
+        </div>
+    </div>
+
+    <div class="score-paste-panel" data-paste-panel hidden>
+        <label for="score-paste-input">Paste one score per line for the students on this page, in order. Blank lines are skipped.</label>
+        <textarea id="score-paste-input" rows="4" data-paste-input placeholder="8&#10;10&#10;7.5"></textarea>
+        <div class="actions">
+            <button type="button" class="btn btn-small" data-paste-apply>Apply scores</button>
+            <button type="button" class="btn btn-secondary btn-small" data-paste-cancel>Cancel</button>
         </div>
     </div>
 
@@ -104,40 +132,250 @@
             <tr>
                 <th>Student</th>
                 <th>Status</th>
-                <th>Score</th>
+                <th>Score / total</th>
+                <th>Submission</th>
                 <th>Remarks</th>
             </tr>
         </thead>
         <tbody>
             {% for row in rows %}
-            <tr>
+            <tr data-submission-row
+                data-received-on="{% if row.received_on %}{{ row.received_on|date:'Y-m-d' }}{% endif %}">
                 <td>
                     <input type="hidden" name="student_ids" value="{{ row.student.pk }}">
                     <strong>{{ row.student.full_name }}</strong>
                     <span class="row-sub">{{ row.student.lrn }}</span>
                 </td>
                 <td>
-                    <select name="status_{{ row.student.pk }}" aria-label="Submission status for {{ row.student.full_name }}" class="status-select">
-                        {% for value, label in statuses %}
-                        <option value="{{ value }}" {% if row.status == value %}selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    </select>
+                    <span class="badge {{ row.status_class }}" data-status-badge aria-live="polite">{{ row.status_label }}</span>
                 </td>
                 <td>
-                    <input type="number" name="score_{{ row.student.pk }}" value="{{ row.submission.score|default_if_none:'' }}" min="0" max="{{ activity.max_score }}" step="0.01" placeholder="/ {{ activity.max_score|floatformat:2 }}" aria-label="Score for {{ row.student.full_name }}" class="score-input">
+                    <div class="score-wrap">
+                        <input type="number" name="score_{{ row.student.pk }}" value="{{ row.submission.score|default_if_none:''|floatformat:'-2' }}" min="0" max="{{ activity.max_score }}" step="0.01" aria-label="Score for {{ row.student.full_name }}" class="score-input"{% if row.excused or row.pending %} disabled{% endif %}>
+                        <span class="score-total">/ {{ activity.max_score|floatformat:"-2" }}</span>
+                    </div>
+                </td>
+                <td>
+                    <div class="state-toggle" role="radiogroup" aria-label="Submission state for {{ row.student.full_name }}">
+                        <label class="state-option" for="done-{{ row.student.pk }}">
+                            <input type="radio" id="done-{{ row.student.pk }}" name="state_{{ row.student.pk }}" value="DONE" data-done {% if row.received %}checked{% endif %}>
+                            Done
+                        </label>
+                        <label class="state-option" for="missing-{{ row.student.pk }}">
+                            <input type="radio" id="missing-{{ row.student.pk }}" name="state_{{ row.student.pk }}" value="MISSING" data-missing {% if not row.received and not row.excused and not row.pending %}checked{% endif %}>
+                            Missing
+                        </label>
+                        <label class="state-option" for="excused-{{ row.student.pk }}">
+                            <input type="radio" id="excused-{{ row.student.pk }}" name="state_{{ row.student.pk }}" value="EXCUSED" data-excused {% if row.excused %}checked{% endif %}>
+                            Excused
+                        </label>
+                    </div>
                 </td>
                 <td>
                     <input type="text" name="remarks_{{ row.student.pk }}" value="{{ row.submission.remarks|default:'' }}" maxlength="200" placeholder="Optional remarks" aria-label="Remarks for {{ row.student.full_name }}">
                 </td>
             </tr>
             {% empty %}
-            <tr><td colspan="4" class="muted">No students match these filters.</td></tr>
+            <tr><td colspan="5" class="muted">No students match these filters.</td></tr>
             {% endfor %}
         </tbody>
     </table>
     </div>
-    <p class="muted form-hint">A score is required only when the status is <strong>Graded</strong>. Saving only updates the students shown on this page.</p>
+    <p class="muted form-hint">
+        Mark <strong>Done</strong> when work is turned in, <strong>Missing</strong> when it is not,
+        or <strong>Excused</strong> when absence is authorized (write the reason in Remarks).
+        Status updates automatically: a score saved on or before the due date{% if late_grace_days != "0" %} plus the {{ late_grace_days }}-day grace period{% endif %} is <strong>Graded</strong>;
+        work first recorded later is <strong>Late</strong>. Blank rows for future activities stay
+        <strong>Not yet due</strong>. Saving only updates the students shown on this page.
+    </p>
 </form>
 
+{% if history %}
+<details class="card activity-history">
+    <summary>{% icon 'clock' size=17 %} Change history <span class="muted">(latest {{ history|length }})</span></summary>
+    <ul class="compact-list">
+        {% for entry in history %}
+        <li>
+            <span class="muted">{{ entry.created_at|date:"M j, Y H:i" }}</span>
+            &middot; {{ entry.user.get_full_name|default:entry.user.username|default:"System" }}
+            &middot; <strong>{{ entry.action_label }}</strong>
+            &middot; {{ entry.details }}
+        </li>
+        {% endfor %}
+    </ul>
+</details>
+{% endif %}
+
 {% include "analytics/_pagination.html" %}
+
+<script>
+(function () {
+    "use strict";
+
+    var form = document.querySelector("[data-submission-form]");
+    if (!form) return;
+
+    var dueDate = form.getAttribute("data-due-date");
+    var today = form.getAttribute("data-today");
+    var graceDays = parseInt(form.getAttribute("data-grace-days") || "0", 10) || 0;
+    var labels = {
+        MISSING: "Missing",
+        SUBMITTED: "Done",
+        LATE: "Late",
+        GRADED: "Graded",
+        EXCUSED: "Excused"
+    };
+    var classes = {
+        MISSING: "badge-high",
+        SUBMITTED: "badge-info",
+        LATE: "badge-moderate",
+        GRADED: "badge-low",
+        EXCUSED: "badge-neutral"
+    };
+
+    function addDays(iso, days) {
+        var date = new Date(iso + "T00:00:00");
+        date.setDate(date.getDate() + days);
+        var month = String(date.getMonth() + 1).padStart(2, "0");
+        var day = String(date.getDate()).padStart(2, "0");
+        return date.getFullYear() + "-" + month + "-" + day;
+    }
+
+    var effectiveDueDate = addDays(dueDate, graceDays);
+
+    function setScoreState(row) {
+        var score = row.querySelector(".score-input");
+        if (!score) return;
+        var done = row.querySelector("[data-done]");
+        var excused = row.querySelector("[data-excused]");
+        score.disabled = !done.checked || (excused && excused.checked);
+    }
+
+    function updateRow(row) {
+        var done = row.querySelector("[data-done]").checked;
+        var excusedBox = row.querySelector("[data-excused]");
+        var excused = excusedBox ? excusedBox.checked : false;
+        var scoreInput = row.querySelector(".score-input");
+        var score = scoreInput ? scoreInput.value.trim() : "";
+        var status = "MISSING";
+        var remarksInput = row.querySelector('input[name^="remarks_"]');
+        if (remarksInput) {
+            remarksInput.required = excused;
+            remarksInput.placeholder = excused ? "Reason required for Excused" : "Optional remarks";
+            remarksInput.setAttribute("aria-required", excused ? "true" : "false");
+        }
+
+        setScoreState(row);
+        if (excused) {
+            status = "EXCUSED";
+        } else if (done) {
+            var receivedOn = row.getAttribute("data-received-on") || today;
+            status = receivedOn > effectiveDueDate ? "LATE" : (score ? "GRADED" : "SUBMITTED");
+        }
+
+        var badge = row.querySelector("[data-status-badge]");
+        if (!badge) return;
+        if (status === "MISSING" && dueDate > today) {
+            badge.className = "badge badge-neutral";
+            badge.textContent = "Not yet due";
+            return;
+        }
+        badge.className = "badge " + classes[status];
+        badge.textContent = labels[status];
+    }
+
+    form.addEventListener("input", function (event) {
+        if (!event.target.classList.contains("score-input")) return;
+        updateRow(event.target.closest("tr"));
+    });
+
+    form.addEventListener("change", function (event) {
+        if (!event.target.matches("[data-done], [data-missing], [data-excused]")) return;
+        var row = event.target.closest("tr");
+        if (row) updateRow(row);
+    });
+
+    document.querySelectorAll("[data-submission-row]").forEach(updateRow);
+
+    form.addEventListener("keydown", function (event) {
+        if (event.key !== "Enter" || !event.target.classList.contains("score-input")) {
+            return;
+        }
+        event.preventDefault();
+        var inputs = Array.prototype.slice.call(
+            form.querySelectorAll(".score-input:not(:disabled)")
+        );
+        var index = inputs.indexOf(event.target);
+        if (index > -1 && index + 1 < inputs.length) {
+            inputs[index + 1].focus();
+        } else {
+            var save = form.querySelector('button[type="submit"]');
+            if (save) save.focus();
+        }
+    });
+
+    var receivePage = form.querySelector("[data-receive-page]");
+    if (receivePage) {
+        receivePage.addEventListener("click", function () {
+            form.querySelectorAll("[data-done]").forEach(function (radio) {
+                var row = radio.closest("tr");
+                var excused = row.querySelector("[data-excused]");
+                if (excused && excused.checked) return;
+                if (!radio.checked) {
+                    radio.checked = true;
+                    radio.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+            });
+        });
+    }
+
+    var pasteToggle = form.querySelector("[data-paste-toggle]");
+    var pastePanel = form.querySelector("[data-paste-panel]");
+    if (pasteToggle && pastePanel) {
+        var pasteInput = pastePanel.querySelector("[data-paste-input]");
+        pasteToggle.addEventListener("click", function () {
+            pastePanel.hidden = !pastePanel.hidden;
+            if (!pastePanel.hidden && pasteInput) pasteInput.focus();
+        });
+        var pasteCancel = pastePanel.querySelector("[data-paste-cancel]");
+        if (pasteCancel) {
+            pasteCancel.addEventListener("click", function () {
+                pastePanel.hidden = true;
+            });
+        }
+        var pasteApply = pastePanel.querySelector("[data-paste-apply]");
+        if (pasteApply) {
+            pasteApply.addEventListener("click", function () {
+                var values = (pasteInput ? pasteInput.value : "")
+                    .split(/\r?\n/)
+                    .map(function (value) { return value.trim(); })
+                    .filter(function (value) { return value !== ""; });
+                var rows = Array.prototype.slice.call(
+                    form.querySelectorAll("[data-submission-row]")
+                );
+                rows.forEach(function (row, index) {
+                    if (index >= values.length) return;
+                    var excused = row.querySelector("[data-excused]");
+                    if (excused && excused.checked) return;
+                    var done = row.querySelector("[data-done]");
+                    if (!done) return;
+                    done.checked = true;
+                    done.dispatchEvent(new Event("change", { bubbles: true }));
+                    var score = row.querySelector(".score-input");
+                    if (score) {
+                        score.value = values[index];
+                        score.dispatchEvent(new Event("input", { bubbles: true }));
+                    }
+                });
+                if (pasteInput) pasteInput.value = "";
+                pastePanel.hidden = true;
+            });
+        }
+    }
+
+    form.querySelectorAll("[data-submission-row]").forEach(function (row) {
+        setScoreState(row);
+    });
+})();
+</script>
 {% endblock %}

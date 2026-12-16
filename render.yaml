@@ -1,9 +1,9 @@
-# Render Blueprint — deploy RISE straight from a GitHub repository.
+# Render Blueprint - deploy RISE straight from a GitHub repository.
 # Dashboard: https://dashboard.render.com/blueprints
 #
 # The free plan uses an ephemeral disk, so the SQLite demo database is rebuilt
-# on each deploy/restart by start.sh -> bootstrap_demo. For persistence, create
-# a Render PostgreSQL instance and uncomment RISE_DATABASE_URL below.
+# on each deploy/restart by start.sh. For persistence, create a Render
+# PostgreSQL instance and uncomment RISE_DATABASE_URL below.
 services:
   - type: web
     name: rise

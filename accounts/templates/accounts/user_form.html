@@ -1,22 +1,192 @@
 {% extends "base.html" %}
-{% load ui %}
+{% load ui static %}
 {% block title %}New User | RISE{% endblock %}
 {% block breadcrumb %}Add User{% endblock %}
 {% block content %}
 <div class="page-head" style="margin-bottom:16px">
     <div>
         <h1>{% icon 'users' size=24 class_='page-title-ico' %}Create User Account</h1>
-        <p class="sub">After creating the account, give the user their username and password.</p>
+        <p class="sub">Set up a school account and choose what the person can access.</p>
     </div>
 </div>
 
-<form method="post" class="form-card">
+<form method="post" class="form-card account-form"
+      data-live-form data-no-loading data-loading-label="Creating the user…">
     {% csrf_token %}
-    {{ form }}
-    {% if form.non_field_errors %}<div class="error">{{ form.non_field_errors }}</div>{% endif %}
-    <div class="actions">
+
+    {% if form.non_field_errors %}
+    <div class="form-alert" role="alert">
+        {% icon 'alert' size=16 %} {{ form.non_field_errors.0 }}
+    </div>
+    {% endif %}
+
+    <section class="form-section">
+        <div class="form-section-head">
+            <span class="form-section-ico">{% icon 'user' size=18 %}</span>
+            <div>
+                <h2>Account access</h2>
+                <p>This is what the user signs in with and what they can see.</p>
+            </div>
+        </div>
+
+        <div class="form-grid">
+            <div class="live-field{% if form.username.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.username.id_for_label }}">Username</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'user' size=16 %}</span>
+                    <input type="text" name="{{ form.username.html_name }}" id="{{ form.username.id_for_label }}"
+                           value="{{ form.username.value|default:'' }}" placeholder="e.g. juan.cruz"
+                           autocomplete="off" autocapitalize="none" spellcheck="false" required
+                           data-rules="required username" data-required-message="Enter a username."
+                           data-feedback="err-username"
+                           aria-describedby="username-help err-username"
+                           aria-invalid="{% if form.username.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="field-hint" id="username-help">Letters, numbers, and @/./+/-/_ only.</p>
+                <p class="live-feedback" id="err-username" aria-live="polite">{% for error in form.username.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field{% if form.role.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.role.id_for_label }}">Role</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'users' size=16 %}</span>
+                    <select name="{{ form.role.html_name }}" id="{{ form.role.id_for_label }}" required
+                            aria-describedby="role-help err-role">
+                        {% for value, label in form.role.field.choices %}
+                        <option value="{{ value }}" {% if form.role.value == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <p class="field-hint" id="role-help">Controls the dashboard and permissions.</p>
+                <p class="live-feedback" id="err-role" aria-live="polite">{% for error in form.role.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+        </div>
+
+        <div class="active-toggle{% if form.is_active.errors %} is-invalid{% endif %}" data-live-field>
+            <div class="active-toggle-copy">
+                <strong>Active account</strong>
+                <p>User can sign in. Turn this off to suspend access without deleting the account.</p>
+                {% for error in form.is_active.errors %}<p class="live-feedback">{{ error }}</p>{% endfor %}
+            </div>
+            <label class="switch" for="{{ form.is_active.id_for_label }}">
+                <input type="checkbox" name="{{ form.is_active.html_name }}" id="{{ form.is_active.id_for_label }}"
+                       {% if form.is_active.value %}checked{% endif %}>
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="sr-only">Active account</span>
+            </label>
+        </div>
+    </section>
+
+    <section class="form-section">
+        <div class="form-section-head">
+            <span class="form-section-ico">{% icon 'students' size=18 %}</span>
+            <div>
+                <h2>Personal details</h2>
+                <p>The name shown on records, reports, and messages.</p>
+            </div>
+        </div>
+
+        <div class="form-grid">
+            <div class="live-field{% if form.first_name.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.first_name.id_for_label }}">First name</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'user' size=16 %}</span>
+                    <input type="text" name="{{ form.first_name.html_name }}" id="{{ form.first_name.id_for_label }}"
+                           value="{{ form.first_name.value|default:'' }}" placeholder="First name"
+                           autocomplete="given-name" required
+                           data-rules="required" data-required-message="Enter a first name."
+                           data-feedback="err-first-name"
+                           aria-describedby="err-first-name"
+                           aria-invalid="{% if form.first_name.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="live-feedback" id="err-first-name" aria-live="polite">{% for error in form.first_name.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field{% if form.last_name.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.last_name.id_for_label }}">Last name</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'user' size=16 %}</span>
+                    <input type="text" name="{{ form.last_name.html_name }}" id="{{ form.last_name.id_for_label }}"
+                           value="{{ form.last_name.value|default:'' }}" placeholder="Last name"
+                           autocomplete="family-name" required
+                           data-rules="required" data-required-message="Enter a last name."
+                           data-feedback="err-last-name"
+                           aria-describedby="err-last-name"
+                           aria-invalid="{% if form.last_name.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="live-feedback" id="err-last-name" aria-live="polite">{% for error in form.last_name.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field span-2{% if form.email.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.email.id_for_label }}">Email</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'info' size=16 %}</span>
+                    <input type="email" name="{{ form.email.html_name }}" id="{{ form.email.id_for_label }}"
+                           value="{{ form.email.value|default:'' }}" placeholder="name@example.com"
+                           autocomplete="email" inputmode="email"
+                           data-rules="email"
+                           data-feedback="err-email"
+                           aria-describedby="email-help err-email"
+                           aria-invalid="{% if form.email.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="field-hint" id="email-help">Optional, but needed for password-reset emails.</p>
+                <p class="live-feedback" id="err-email" aria-live="polite">{% for error in form.email.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="form-section">
+        <div class="form-section-head">
+            <span class="form-section-ico">{% icon 'lock' size=18 %}</span>
+            <div>
+                <h2>Sign-in password</h2>
+                <p>Share this password with the user after creating the account.</p>
+            </div>
+        </div>
+
+        <div class="form-grid">
+            <div class="live-field{% if form.password.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.password.id_for_label }}">Password</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'lock' size=16 %}</span>
+                    <input type="password" name="{{ form.password.html_name }}" id="{{ form.password.id_for_label }}"
+                           placeholder="At least 8 characters" autocomplete="new-password"
+                           minlength="8" required
+                           data-rules="required min:8" data-required-message="Create a password."
+                           data-feedback="err-password"
+                           aria-describedby="password-help err-password"
+                           aria-invalid="{% if form.password.errors %}true{% else %}false{% endif %}">
+                    <button type="button" class="password-toggle"
+                            data-target="{{ form.password.id_for_label }},{{ form.confirm_password.id_for_label }}"
+                            data-label-show="Show password" data-label-hide="Hide password"
+                            aria-label="Show password" aria-pressed="false">{% icon 'eye' size=15 %}</button>
+                </div>
+                <p class="field-hint" id="password-help">Use at least 8 characters. Longer passwords are stronger.</p>
+                <p class="live-feedback" id="err-password" aria-live="polite">{% for error in form.password.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field{% if form.confirm_password.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.confirm_password.id_for_label }}">Confirm password</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'lock' size=16 %}</span>
+                    <input type="password" name="{{ form.confirm_password.html_name }}" id="{{ form.confirm_password.id_for_label }}"
+                           placeholder="Repeat the password" autocomplete="new-password"
+                           minlength="8" required
+                           data-rules="required confirm" data-match="{{ form.password.id_for_label }}"
+                           data-required-message="Re-enter the password."
+                           data-feedback="err-confirm-password"
+                           aria-describedby="err-confirm-password"
+                           aria-invalid="{% if form.confirm_password.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="live-feedback" id="err-confirm-password" aria-live="polite">{% for error in form.confirm_password.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+        </div>
+    </section>
+
+    <div class="form-actions">
         <button type="submit" class="btn">{% icon 'plus' size=15 %} Create user</button>
         <a class="btn btn-secondary" href="{% url 'user_list' %}">Cancel</a>
     </div>
 </form>
+<script src="{% static 'js/live-validation.js' %}"></script>
 {% endblock %}

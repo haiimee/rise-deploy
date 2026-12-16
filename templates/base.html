@@ -232,6 +232,9 @@
                 {% if user.role == 'TEACHER' or user.role == 'GUIDANCE' or user.role == 'ADMIN' %}
                     <a href="{% url 'dashboard' %}">{% icon 'dashboard' %} Dashboard</a>
                     <a href="{% url 'student_list' %}">{% icon 'students' %} My Students</a>
+                    {% if user.role == 'TEACHER' %}
+                    <a href="{% url 'subject_list' %}">{% icon 'school' %} My Subjects</a>
+                    {% endif %}
                     <a href="{% url 'intervention_list' %}">{% icon 'interventions' %} Interventions</a>
                     <a href="{% url 'insights' %}">{% icon 'insights' %} Insights</a>
                     <a href="{% url 'school_report' %}">{% icon 'report' %} Report</a>
@@ -248,6 +251,7 @@
                     <span class="nav-group">Administration</span>
                     <a href="{% url 'user_list' %}">{% icon 'users' %} Users</a>
                     <a href="{% url 'activity_log' %}">{% icon 'activity' %} Activity</a>
+                    <a href="{% url 'data_health' %}">{% icon 'alert' %} Data health</a>
                     <a href="{% url 'settings' %}">{% icon 'settings' %} Settings</a>
                     <a href="{% url 'consent_list' %}">{% icon 'consent' %} Consents</a>
                 {% endif %}

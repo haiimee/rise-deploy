@@ -110,6 +110,22 @@ class AccountCreateForm(forms.ModelForm):
             "is_active",
         ]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Replace Django's terse default strings with copy a school admin can
+        # understand at a glance (the raw model help text leaked into the UI).
+        self.fields["username"].help_text = (
+            "Letters, numbers, and @/./+/-/_ only."
+        )
+        self.fields["is_active"].label = "Active account"
+        self.fields["is_active"].help_text = (
+            "User can sign in. Turn this off to suspend access without "
+            "deleting the account."
+        )
+        self.fields["password"].help_text = (
+            "Use at least 8 characters. Longer passwords are stronger."
+        )
+
     def clean(self):
         cleaned = super().clean()
         password = cleaned.get("password")

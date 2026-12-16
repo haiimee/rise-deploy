@@ -13,16 +13,20 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import (
+    Case,
     Count,
     ExpressionWrapper,
     F,
     IntegerField,
+    Max,
     OuterRef,
     Q,
     Subquery,
     Sum,
+    Value,
+    When,
 )
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Greatest
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -30,7 +34,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.generic import ListView, View
 from django.views.generic.detail import DetailView
-from django.views.generic.edit import CreateView, UpdateView
+from django.views.generic.edit import CreateView, DeleteView, UpdateView
 
 from accounts.decorators import RoleRequiredMixin, role_required
 from accounts.models import User
@@ -78,6 +82,24 @@ STAFF_MIXIN_ROLES = STAFF_ROLES
 
 class StaffMixin(RoleRequiredMixin):
     roles = STAFF_MIXIN_ROLES
+
+
+def activity_roster(user, activity):
+    """Students in the activity's class, plus anyone who already has a record.
+
+    Keeping students with existing submissions means historical activities
+    stay readable after a school-year rollover changes their current year.
+    """
+    scope = permissions.visible_students(user)
+    return scope.filter(
+        Q(
+            grade_level=activity.grade_level,
+            strand=activity.strand,
+            section=activity.section,
+            school_year=activity.school_year,
+        )
+        | Q(activity_submissions__activity=activity)
+    ).distinct()
 
 
 class AccessStudentMixin:
@@ -182,6 +204,11 @@ class DashboardView(StaffMixin, View):
             .order_by("-risk_score")[:8]
         )
         strand_overview = services.strand_risk_summary(scope)
+        teacher_subjects = (
+            services.teacher_subject_rows(request.user, scope)
+            if permissions.is_teacher(request.user)
+            else []
+        )
 
         context = {
             "role_name": request.user.get_role_display(),
@@ -193,6 +220,7 @@ class DashboardView(StaffMixin, View):
             "totals": totals,
             "risk_bars": risk_bars,
             "strand_overview": strand_overview,
+            "teacher_subjects": teacher_subjects,
             "risk_interpretation": services.risk_interpretation(totals),
             "strand_interpretation": services.group_risk_interpretation(
                 strand_overview, "label", "strand"
@@ -207,8 +235,33 @@ class DashboardView(StaffMixin, View):
             "pending_consents": pending_consents,
             "attendance_warning": attendance_warning,
             "low_attendance": low_attendance,
+            "teacher_today": (
+                services.teacher_today(request.user, scope)
+                if permissions.is_teacher(request.user)
+                else None
+            ),
         }
         return render(request, "analytics/dashboard.html", context)
+
+
+class MySubjectsView(StaffMixin, View):
+    """The teacher's own subjects, with the evidence available today."""
+
+    template_name = "analytics/subject_list.html"
+
+    def get(self, request):
+        if not permissions.is_teacher(request.user):
+            raise PermissionDenied
+        rows = services.teacher_subject_rows(
+            request.user, permissions.visible_students(request.user)
+        )
+        context = {
+            "teacher_subjects": rows,
+            "activity_total": sum(row["activity_count"] for row in rows),
+            "grade_subject_total": sum(1 for row in rows if row["has_grades"]),
+            "school_year": services.current_school_year(),
+        }
+        return render(request, self.template_name, context)
 
 
 class StudentListView(StaffMixin, ListView):
@@ -285,6 +338,14 @@ class StudentListView(StaffMixin, ListView):
                     request,
                     "Section",
                 ),
+                "subject": query_filters.clean_filter_value(
+                    request.GET.get("subject"),
+                    query_filters.distinct_subjects(
+                        permissions.visible_students(request.user)
+                    ),
+                    request,
+                    "Subject",
+                ),
                 "sort": sort,
                 "order": order,
             }
@@ -306,6 +367,7 @@ class StudentListView(StaffMixin, ListView):
             Student.GradeLevel.choices, facets["grade_level"]
         )
         context["sections"] = facets["section"]
+        context["subjects"] = facets["subject"]
         sort = filters["sort"]
         order = filters["order"]
         context["sort"] = sort
@@ -319,9 +381,10 @@ class StudentListView(StaffMixin, ListView):
             "strand": filters["strand"],
             "grade_level": filters["grade_level"],
             "section": filters["section"],
+            "subject": filters["subject"],
         }
         base_parts = []
-        for key in ("q", "strand", "grade_level", "section"):
+        for key in ("q", "strand", "grade_level", "section", "subject"):
             value = context["filters"][key]
             if value:
                 base_parts.append(f"{key}={value}")
@@ -338,7 +401,7 @@ class StudentListView(StaffMixin, ListView):
             context["sort_links"][key] = "?" + "&".join(parts)
         page_params = self.request.GET.copy()
         page_params.pop("page", None)
-        for key in ("q", "strand", "grade_level", "section"):
+        for key in ("q", "strand", "grade_level", "section", "subject"):
             if filters[key]:
                 page_params[key] = filters[key]
             else:
@@ -412,8 +475,12 @@ class StudentDetailView(AccessStudentMixin, DetailView):
         context["latest_prediction"] = latest_prediction
         context["predictions"] = student.risk_predictions.order_by("-predicted_at")
         context["attributes"] = attributes
-        context["records"] = student.academic_records.order_by(
+        records = student.academic_records.order_by(
             "school_year", "term", "subject"
+        )
+        context["records"] = records
+        context["subject_chips"] = list(
+            dict.fromkeys(record.subject for record in records)
         )
         context["interventions"] = student.interventions.order_by("-created_at")
         context["recommendations"] = (
@@ -438,17 +505,60 @@ class StudentDetailView(AccessStudentMixin, DetailView):
             "recorded_by"
         )[:5]
         submissions = list(
-            student.activity_submissions.select_related("activity").order_by(
-                "-activity__due_date", "-activity_id"
+            student.activity_submissions.filter(activity__is_archived=False)
+            .select_related("activity")
+            .order_by("-activity__due_date", "-activity_id")
+        )
+        today = timezone.localdate()
+        status_labels = dict(ActivitySubmission.Status.choices)
+        status_labels[ActivitySubmission.Status.SUBMITTED] = "Done"
+        status_classes = {
+            ActivitySubmission.Status.MISSING: "badge-high",
+            ActivitySubmission.Status.SUBMITTED: "badge-info",
+            ActivitySubmission.Status.LATE: "badge-moderate",
+            ActivitySubmission.Status.GRADED: "badge-low",
+            ActivitySubmission.Status.EXCUSED: "badge-neutral",
+        }
+        pending_count = 0
+        for submission in submissions:
+            submission.pending = (
+                submission.status == ActivitySubmission.Status.MISSING
+                and submission.activity.due_date > today
             )
+            if submission.pending:
+                pending_count += 1
+            submission.display_status = (
+                "Not yet due"
+                if submission.pending
+                else status_labels.get(submission.status, submission.status)
+            )
+            submission.status_class = (
+                "badge-neutral"
+                if submission.pending
+                else status_classes.get(submission.status, "badge-neutral")
+            )
+        activity_summary = services.summarize_submissions(
+            student.activity_submissions.filter(activity__is_archived=False)
         )
-        context["activity_summary"] = services.summarize_submissions(
-            student.activity_submissions.all()
+        activity_summary["pending"] = pending_count
+        activity_summary["missing"] = max(
+            activity_summary["missing"] - pending_count, 0
         )
+        due_total = max(activity_summary["total"] - pending_count, 0)
+        activity_summary["rate"] = (
+            round(activity_summary["completed"] / due_total * 100, 1)
+            if due_total
+            else 0
+        )
+        activity_summary["rate_display"] = (
+            f"{activity_summary['rate']}%" if due_total else "—"
+        )
+        context["activity_summary"] = activity_summary
         context["missing_activities"] = [
             submission
             for submission in submissions
             if submission.status == ActivitySubmission.Status.MISSING
+            and not submission.pending
         ][:5]
         context["recent_submissions"] = submissions[:5]
         return context
@@ -800,22 +910,36 @@ def parent_dashboard(request):
             "analytics/parent_dashboard.html",
             {"guardian": None, "students": None},
         )
-    children = guardian.students.all()
+    children = list(guardian.students.all())
     latest = services.latest_predictions()
     risk_map = {
         pred["student_id"]: pred
         for pred in latest.values("student_id", "risk_level", "risk_score")
     }
-    context = {
-        "guardian": guardian,
-        "student_rows": [
+    rows = []
+    today = timezone.localdate()
+    for student in children:
+        submissions = student.activity_submissions.filter(
+            activity__is_archived=False
+        )
+        rows.append(
             {
                 "student": student,
                 "prediction": risk_map.get(student.pk),
                 "consent": getattr(student, "consent", None),
+                "missing_count": submissions.filter(
+                    status=ActivitySubmission.Status.MISSING,
+                    activity__due_date__lte=today,
+                ).count(),
+                "pending_count": submissions.filter(
+                    status=ActivitySubmission.Status.MISSING,
+                    activity__due_date__gt=today,
+                ).count(),
             }
-            for student in children
-        ],
+        )
+    context = {
+        "guardian": guardian,
+        "student_rows": rows,
     }
     return render(request, "analytics/parent_dashboard.html", context)
 
@@ -1220,6 +1344,12 @@ class ActivityListView(StaffMixin, View):
                 self.request,
                 "Grade level",
             ),
+            "subject": query_filters.clean_filter_value(
+                self.request.GET.get("subject"),
+                query_filters.distinct_values(base, "subject"),
+                self.request,
+                "Subject",
+            ),
         }
         filters, facets = query_filters.resolve_activity_filters(base, raw)
         return scope, base, filters, facets
@@ -1255,6 +1385,7 @@ class ActivityListView(StaffMixin, View):
                 .values("total")
             )
 
+        today = timezone.localdate()
         activities = activities.annotate(
             roster_count=Coalesce(Subquery(roster), 0),
             completed_count=Coalesce(
@@ -1267,12 +1398,36 @@ class ActivityListView(StaffMixin, View):
                 Subquery(submission_count(ActivitySubmission.Status.EXCUSED)),
                 0,
             ),
-        ).annotate(
-            missing_count=ExpressionWrapper(
-                F("roster_count")
-                - F("completed_count")
-                - F("excused_count"),
+            late_count=Coalesce(
+                Subquery(submission_count(ActivitySubmission.Status.LATE)),
+                0,
+            ),
+            pending_count=Case(
+                When(
+                    due_date__gt=today,
+                    then=Greatest(
+                        ExpressionWrapper(
+                            F("roster_count")
+                            - F("completed_count")
+                            - F("excused_count"),
+                            output_field=IntegerField(),
+                        ),
+                        Value(0),
+                    ),
+                ),
+                default=Value(0),
                 output_field=IntegerField(),
+            ),
+        ).annotate(
+            missing_count=Greatest(
+                ExpressionWrapper(
+                    F("roster_count")
+                    - F("completed_count")
+                    - F("excused_count")
+                    - F("pending_count"),
+                    output_field=IntegerField(),
+                ),
+                Value(0),
             )
         ).order_by("-due_date", "-id")
 
@@ -1284,17 +1439,27 @@ class ActivityListView(StaffMixin, View):
             roster=Sum("roster_count"),
             completed=Sum("completed_count"),
             excused=Sum("excused_count"),
+            late=Sum("late_count"),
+            pending=Sum("pending_count"),
         )
         total = totals["roster"] or 0
         completed = totals["completed"] or 0
         excused = totals["excused"] or 0
-        missing = max(total - completed - excused, 0)
+        late = totals["late"] or 0
+        pending = totals["pending"] or 0
+        missing = max(total - completed - excused - pending, 0)
+        due_total = max(total - pending, 0)
         summary = {
             "total": total,
             "completed": completed,
             "missing": missing,
             "excused": excused,
-            "rate": round(completed / total * 100, 1) if total else 0,
+            "late": late,
+            "pending": pending,
+            "rate": round(completed / due_total * 100, 1) if due_total else 0,
+            "rate_display": (
+                f"{round(completed / due_total * 100, 1)}%" if due_total else "—"
+            ),
         }
 
         page_obj = Paginator(activities, self.paginate_by).get_page(
@@ -1302,15 +1467,24 @@ class ActivityListView(StaffMixin, View):
         )
         rows = list(page_obj.object_list)
         for activity in rows:
+            due_count = max(activity.roster_count - activity.pending_count, 0)
             activity.completion_rate = (
-                round(activity.completed_count / activity.roster_count * 100, 1)
-                if activity.roster_count
+                round(activity.completed_count / due_count * 100, 1)
+                if due_count
                 else 0
+            )
+            activity.rate_display = (
+                f"{activity.completion_rate}%" if due_count else "—"
+            )
+            activity.can_manage = (
+                request.user.is_superuser
+                or request.user.role == User.Role.ADMIN
+                or activity.created_by_id == request.user.id
             )
 
         params = request.GET.copy()
         params.pop("page", None)
-        for key in ("q", "term", "kind", "strand", "section", "grade_level"):
+        for key in ("q", "term", "kind", "strand", "section", "grade_level", "subject"):
             if filters[key]:
                 params[key] = filters[key]
             else:
@@ -1334,6 +1508,7 @@ class ActivityListView(StaffMixin, View):
                 Student.Strand.choices, facets["strand"]
             ),
             "sections": facets["section"],
+            "subjects": facets["subject"],
             "grade_levels": query_filters.filtered_choices(
                 Student.GradeLevel.choices, facets["grade_level"]
             ),
@@ -1351,6 +1526,19 @@ class ActivityCreateView(StaffMixin, CreateView):
         kwargs["visible_students"] = permissions.visible_students(self.request.user)
         return kwargs
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        scope = permissions.visible_students(self.request.user)
+        subjects = set(query_filters.distinct_subjects(scope))
+        subjects.update(
+            ClassActivity.objects.filter(created_by=self.request.user)
+            .exclude(subject="")
+            .values_list("subject", flat=True)
+        )
+        context["subject_suggestions"] = sorted(subjects, key=str.lower)
+        context["default_grace_days"] = services.get_setting("late_grace_days", "0")
+        return context
+
     def get_initial(self):
         initial = super().get_initial()
         initial.setdefault("school_year", services.current_school_year())
@@ -1367,11 +1555,13 @@ class ActivityCreateView(StaffMixin, CreateView):
         form.instance.created_by = self.request.user
         with transaction.atomic():
             response = super().form_valid(form)
-            roster = permissions.visible_students(self.request.user).filter(
-                grade_level=self.object.grade_level,
-                strand=self.object.strand,
-                section=self.object.section,
-                school_year=self.object.school_year,
+            roster = list(
+                permissions.visible_students(self.request.user).filter(
+                    grade_level=self.object.grade_level,
+                    strand=self.object.strand,
+                    section=self.object.section,
+                    school_year=self.object.school_year,
+                )
             )
             ActivitySubmission.objects.bulk_create(
                 [
@@ -1380,19 +1570,219 @@ class ActivityCreateView(StaffMixin, CreateView):
                 ],
                 ignore_conflicts=True,
             )
-        log_activity(
-            self.request.user,
-            "activity.created",
-            f"#{self.object.pk} {self.object.title}",
-        )
+            log_activity(
+                self.request.user,
+                "activity.created",
+                f"#{self.object.pk} {self.object.title}",
+                activity=self.object,
+            )
+            services.notify_activity_created(self.object, roster)
         messages.success(
             self.request,
-            f"Activity created. Missing status added for {roster.count()} student(s).",
+            f"Activity created. {len(roster)} student(s) start as Missing.",
         )
         return response
 
     def get_success_url(self):
         return reverse("activity_detail", kwargs={"pk": self.object.pk})
+
+
+class ActivityManageMixin(StaffMixin):
+    """Allow only the activity creator or an administrator to change it."""
+
+    def get_activity(self):
+        activity = get_object_or_404(ClassActivity, pk=self.kwargs["pk"])
+        allowed = (
+            self.request.user.is_superuser
+            or self.request.user.role == User.Role.ADMIN
+            or activity.created_by_id == self.request.user.id
+        )
+        if not allowed:
+            raise PermissionDenied
+        return activity
+
+    def get_object(self, queryset=None):
+        return self.get_activity()
+
+
+class ActivityUpdateView(ActivityManageMixin, UpdateView):
+    model = ClassActivity
+    form_class = ClassActivityForm
+    template_name = "analytics/activity_form.html"
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["visible_students"] = permissions.visible_students(self.request.user)
+        kwargs["lock_class"] = True
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["highest_recorded_score"] = self.object.submissions.aggregate(
+            highest=Max("score")
+        )["highest"]
+        context["default_grace_days"] = services.get_setting("late_grace_days", "0")
+        return context
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            response = super().form_valid(form)
+            log_activity(
+                self.request.user,
+                "activity.updated",
+                f"#{self.object.pk} {self.object.title}",
+                activity=self.object,
+            )
+        messages.success(self.request, "Activity updated.")
+        return response
+
+    def get_success_url(self):
+        return reverse("activity_detail", kwargs={"pk": self.object.pk})
+
+
+class ActivityDeleteView(ActivityManageMixin, DeleteView):
+    model = ClassActivity
+    template_name = "analytics/activity_delete.html"
+    context_object_name = "activity"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["submission_count"] = self.object.submissions.count()
+        return context
+
+    def form_valid(self, form):
+        activity = self.object
+        activity.is_archived = True
+        activity.archived_at = timezone.now()
+        activity.save(update_fields=["is_archived", "archived_at", "updated_at"])
+        log_activity(
+            self.request.user,
+            "activity.archived",
+            f"#{activity.pk} {activity.title} ({activity.section})",
+            activity=activity,
+        )
+        messages.success(
+            self.request,
+            f"Activity “{activity.title}” archived. You can restore it from Archived.",
+        )
+        return redirect(self.get_success_url())
+
+    def get_success_url(self):
+        return reverse("activity_list")
+
+
+class ActivityRestoreView(StaffMixin, View):
+    """Restore an archived activity without touching its submissions."""
+
+    def post(self, request, pk):
+        activity = get_object_or_404(ClassActivity.all_objects, pk=pk)
+        allowed = (
+            request.user.is_superuser
+            or request.user.role == User.Role.ADMIN
+            or activity.created_by_id == request.user.id
+        )
+        if not allowed:
+            raise PermissionDenied
+        activity.is_archived = False
+        activity.archived_at = None
+        activity.save(update_fields=["is_archived", "archived_at", "updated_at"])
+        log_activity(
+            request.user,
+            "activity.restored",
+            f"#{activity.pk} {activity.title} ({activity.section})",
+            activity=activity,
+        )
+        messages.success(request, f"Activity “{activity.title}” restored.")
+        return redirect("activity_detail", pk=activity.pk)
+
+
+class ActivityArchivedListView(StaffMixin, View):
+    template_name = "analytics/activity_archived.html"
+
+    def get(self, request):
+        activities = ClassActivity.all_objects.filter(is_archived=True)
+        if not (
+            request.user.is_superuser or request.user.role == User.Role.ADMIN
+        ):
+            activities = activities.filter(created_by=request.user)
+        rows = [
+            {
+                "activity": activity,
+                "submission_count": activity.submissions.count(),
+                "can_restore": (
+                    request.user.is_superuser
+                    or request.user.role == User.Role.ADMIN
+                    or activity.created_by_id == request.user.id
+                ),
+            }
+            for activity in activities.select_related("created_by").order_by(
+                "-archived_at", "-id"
+            )
+        ]
+        return render(
+            request, self.template_name, {"rows": rows, "count": len(rows)}
+        )
+
+
+class ActivityExportView(StaffMixin, View):
+    """Download every submission for one activity as a CSV score sheet."""
+
+    def get(self, request, pk):
+        activity = get_object_or_404(ClassActivity, pk=pk)
+        roster = activity_roster(request.user, activity)
+        if not roster.exists():
+            raise PermissionDenied
+        submissions = {
+            submission.student_id: submission
+            for submission in ActivitySubmission.objects.filter(
+                activity=activity, student__in=roster
+            ).select_related("student")
+        }
+        status_labels = dict(ActivitySubmission.Status.choices)
+        status_labels[ActivitySubmission.Status.SUBMITTED] = "Done"
+
+        def safe(value):
+            text = "" if value is None else str(value)
+            if text[:1] in ("=", "+", "-", "@"):
+                return "'" + text
+            return text
+
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        filename = f"activity-{activity.pk}-{activity.due_date:%Y%m%d}.csv"
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response.write("\ufeff")
+        writer = csv.writer(response)
+        writer.writerow(
+            [
+                "Student",
+                "LRN",
+                "Status",
+                "Score",
+                "Max score",
+                "Submitted at",
+                "Remarks",
+            ]
+        )
+        for student in roster.order_by("last_name", "first_name"):
+            submission = submissions.get(student.pk)
+            status = submission.status if submission else ActivitySubmission.Status.MISSING
+            submitted_at = ""
+            if submission and submission.submitted_at:
+                submitted_at = timezone.localtime(submission.submitted_at).strftime(
+                    "%Y-%m-%d %H:%M"
+                )
+            writer.writerow(
+                [
+                    safe(student.full_name),
+                    safe(student.lrn),
+                    status_labels.get(status, status),
+                    safe(submission.score if submission else ""),
+                    safe(activity.max_score),
+                    submitted_at,
+                    safe(submission.remarks if submission else ""),
+                ]
+            )
+        return response
 
 
 class ActivityDetailView(StaffMixin, View):
@@ -1401,12 +1791,7 @@ class ActivityDetailView(StaffMixin, View):
 
     def _activity_and_roster(self):
         activity = get_object_or_404(ClassActivity, pk=self.kwargs["pk"])
-        roster = permissions.visible_students(self.request.user).filter(
-            grade_level=activity.grade_level,
-            strand=activity.strand,
-            section=activity.section,
-            school_year=activity.school_year,
-        )
+        roster = activity_roster(self.request.user, activity)
         if not roster.exists():
             raise PermissionDenied
         return activity, roster
@@ -1425,13 +1810,21 @@ class ActivityDetailView(StaffMixin, View):
         )
 
         summary = services.summarize_submissions(submissions)
-        summary["missing"] += max(roster_total - summary["total"], 0)
+        roster_missing = summary["missing"] + max(roster_total - summary["total"], 0)
+        today = timezone.localdate()
+        pending_count = 0
+        if activity.due_date > today:
+            pending_count = max(
+                roster_total - summary["completed"] - summary["excused"], 0
+            )
+        summary["pending"] = pending_count
+        summary["missing"] = max(roster_missing - pending_count, 0)
         summary["total"] = roster_total
+        due_total = max(roster_total - pending_count, 0)
         summary["rate"] = (
-            round(summary["completed"] / summary["total"] * 100, 1)
-            if summary["total"]
-            else 0
+            round(summary["completed"] / due_total * 100, 1) if due_total else 0
         )
+        summary["rate_display"] = f"{summary['rate']}%" if due_total else "—"
 
         status_filter = query_filters.clean_filter_value(
             request.GET.get("status"),
@@ -1464,18 +1857,57 @@ class ActivityDetailView(StaffMixin, View):
             submission.student_id: submission
             for submission in submissions.filter(student__in=page_students)
         }
-        rows = [
-            {
-                "student": student,
-                "submission": submission_map.get(student.pk),
-                "status": (
-                    submission_map[student.pk].status
-                    if student.pk in submission_map
-                    else "MISSING"
-                ),
-            }
-            for student in page_students
-        ]
+        status_labels = dict(ActivitySubmission.Status.choices)
+        status_labels[ActivitySubmission.Status.SUBMITTED] = "Done"
+        status_classes = {
+            ActivitySubmission.Status.MISSING: "badge-high",
+            ActivitySubmission.Status.SUBMITTED: "badge-info",
+            ActivitySubmission.Status.LATE: "badge-moderate",
+            ActivitySubmission.Status.GRADED: "badge-low",
+            ActivitySubmission.Status.EXCUSED: "badge-neutral",
+        }
+        rows = []
+        for student in page_students:
+            submission = submission_map.get(student.pk)
+            status = (
+                submission.status
+                if submission is not None
+                else ActivitySubmission.Status.MISSING
+            )
+            is_pending = activity.due_date > today and status == (
+                ActivitySubmission.Status.MISSING
+            )
+            received_on = None
+            if submission is not None:
+                if submission.submitted_at is not None:
+                    received_on = timezone.localdate(submission.submitted_at)
+                elif status in ActivitySubmission.COMPLETED_STATUSES:
+                    # Legacy rows saved before submitted_at was tracked keep
+                    # their original on-time/late interpretation when edited.
+                    received_on = activity.due_date
+                    if status == ActivitySubmission.Status.LATE:
+                        received_on += timedelta(days=1)
+            rows.append(
+                {
+                    "student": student,
+                    "submission": submission,
+                    "status": status,
+                    "status_label": (
+                        "Not yet due"
+                        if is_pending
+                        else status_labels.get(status, status)
+                    ),
+                    "status_class": (
+                        "badge-neutral"
+                        if is_pending
+                        else status_classes.get(status, "badge-neutral")
+                    ),
+                    "received": status in ActivitySubmission.COMPLETED_STATUSES,
+                    "received_on": received_on,
+                    "excused": status == ActivitySubmission.Status.EXCUSED,
+                    "pending": is_pending,
+                }
+            )
 
         params = request.GET.copy()
         params.pop("page", None)
@@ -1499,9 +1931,26 @@ class ActivityDetailView(StaffMixin, View):
             "pagination_query": pagination_query,
             "return_query": return_query,
             "summary": summary,
-            "statuses": ActivitySubmission.Status.choices,
+            "statuses": [
+                (value, status_labels[value])
+                for value, _label in ActivitySubmission.Status.choices
+            ],
             "current_status": status_filter,
+            "current_status_label": (
+                status_labels.get(status_filter, status_filter)
+                if status_filter
+                else ""
+            ),
             "search": search,
+            "today": today,
+            "late_grace_days": str(services.activity_grace_days(activity)),
+            "history": ActivityLog.objects.filter(activity=activity)
+            .select_related("user", "student")[:12],
+            "can_manage": (
+                request.user.is_superuser
+                or request.user.role == User.Role.ADMIN
+                or activity.created_by_id == request.user.id
+            ),
         }
         return render(request, self.template_name, context)
 
@@ -1513,18 +1962,44 @@ class ActivityDetailView(StaffMixin, View):
             messages.warning(request, "No students were selected, so nothing was saved.")
             return redirect(self._return_url(request))
 
-        valid_statuses = set(ActivitySubmission.Status.values)
+        existing = {
+            submission.student_id: submission
+            for submission in ActivitySubmission.objects.filter(
+                activity=activity, student__in=students
+            )
+        }
         parsed = []
         errors = []
         for student in students:
-            status = (request.POST.get(f"status_{student.pk}") or "MISSING").strip()
             remarks = (request.POST.get(f"remarks_{student.pk}") or "").strip()[:200]
             raw_score = (request.POST.get(f"score_{student.pk}") or "").strip()
-            if status not in valid_statuses:
-                errors.append(f"{student.full_name}: invalid status")
+            raw_state = (request.POST.get(f"state_{student.pk}") or "").strip().upper()
+            if raw_state == "DONE":
+                received = True
+                excused = False
+            elif raw_state == "MISSING":
+                received = False
+                excused = False
+                raw_score = ""
+            elif raw_state == "EXCUSED":
+                received = False
+                excused = True
+                raw_score = ""
+            else:
+                received = f"received_{student.pk}" in request.POST
+                excused = f"excused_{student.pk}" in request.POST
+            if excused and not remarks:
+                errors.append(
+                    f"{student.full_name}: write a reason in Remarks for Excused"
+                )
                 continue
+            current = existing.get(student.pk)
+            old_status = current.status if current is not None else None
+            old_score = current.score if current is not None else None
+            old_remarks = current.remarks if current is not None else ""
+
             score = None
-            if raw_score:
+            if not excused and raw_score:
                 try:
                     score = Decimal(raw_score)
                 except InvalidOperation:
@@ -1535,10 +2010,34 @@ class ActivityDetailView(StaffMixin, View):
                         f"{student.full_name}: score must be between 0 and {activity.max_score}"
                     )
                     continue
-            if status == ActivitySubmission.Status.GRADED and score is None:
-                errors.append(f"{student.full_name}: score is required when graded")
-                continue
-            parsed.append((student, status, score, remarks))
+
+            received_on = None
+            if current is not None:
+                if current.submitted_at is not None:
+                    received_on = timezone.localdate(current.submitted_at)
+                elif current.status in ActivitySubmission.COMPLETED_STATUSES:
+                    received_on = activity.due_date
+                    if current.status == ActivitySubmission.Status.LATE:
+                        received_on += timedelta(days=1)
+
+            status = services.automatic_submission_status(
+                activity,
+                score=score,
+                received=received,
+                excused=excused,
+                received_on=received_on,
+            )
+            parsed.append(
+                (
+                    student,
+                    status,
+                    score,
+                    remarks,
+                    old_status,
+                    old_score,
+                    old_remarks,
+                )
+            )
 
         if errors:
             messages.error(
@@ -1547,8 +2046,24 @@ class ActivityDetailView(StaffMixin, View):
             )
             return redirect(self._return_url(request))
 
+        status_text = dict(ActivitySubmission.Status.choices)
+        status_text[ActivitySubmission.Status.SUBMITTED] = "Done"
+
+        def describe_status(value):
+            if value is None:
+                return "New"
+            return status_text.get(value, value)
+
         with transaction.atomic():
-            for student, status, score, remarks in parsed:
+            for (
+                student,
+                status,
+                score,
+                remarks,
+                old_status,
+                old_score,
+                old_remarks,
+            ) in parsed:
                 submission, _created = ActivitySubmission.objects.get_or_create(
                     activity=activity, student=student
                 )
@@ -1561,16 +2076,46 @@ class ActivityDetailView(StaffMixin, View):
                         submission.submitted_at = timezone.now()
                 else:
                     submission.score = None
+                    submission.submitted_at = None
                 submission.save()
+
+                if (
+                    old_status != status
+                    or old_score != score
+                    or old_remarks != remarks
+                ):
+                    parts = [
+                        f"{student.full_name}: "
+                        f"{describe_status(old_status)} → {describe_status(status)}"
+                    ]
+                    if old_score != score:
+                        parts.append(
+                            f"score {old_score if old_score is not None else '—'}"
+                            f" → {score if score is not None else '—'}"
+                            f" / {activity.max_score}"
+                        )
+                    if old_remarks != remarks:
+                        parts.append(
+                            f"remarks: {old_remarks or '—'} → {remarks or '—'}"
+                        )
+                    log_activity(
+                        request.user,
+                        "submission.updated",
+                        "; ".join(parts),
+                        activity=activity,
+                        student=student,
+                    )
 
         log_activity(
             request.user,
             "activity.updated",
             f"#{activity.pk} - {len(parsed)} submissions",
+            activity=activity,
         )
         messages.success(
             request,
-            f"Saved {len(parsed)} submission(s) for {activity.title}.",
+            f"Saved {len(parsed)} submission(s) for {activity.title}. "
+            "Statuses were updated automatically.",
         )
         return redirect(self._return_url(request))
 
@@ -1586,47 +2131,13 @@ class ReportCardView(AccessStudentMixin, DetailView):
         context = super().get_context_data(**kwargs)
         student = self.object
         school_year = student.school_year
-        terms = [value for value, _label in AcademicRecord.Term.choices]
-        records = student.academic_records.filter(school_year=school_year).order_by(
-            "subject", "term"
+        terms, subject_rows, general_average = services.report_card_rows(
+            student, school_year
         )
 
-        subjects = {}
-        for record in records:
-            row = subjects.setdefault(
-                record.subject,
-                {"subject": record.subject, "grades": {}},
-            )
-            row["grades"][record.term] = record.grade
-
-        subject_rows = []
-        finals = []
-        for subject in sorted(subjects):
-            row = subjects[subject]
-            values = [row["grades"].get(term) for term in terms]
-            present = [value for value in values if value is not None]
-            final = None
-            if present:
-                final = (sum(present) / len(present)).quantize(Decimal("0.01"))
-                finals.append(final)
-            subject_rows.append(
-                {
-                    "subject": subject,
-                    "q1": row["grades"].get("Q1"),
-                    "q2": row["grades"].get("Q2"),
-                    "q3": row["grades"].get("Q3"),
-                    "q4": row["grades"].get("Q4"),
-                    "final": final,
-                    "passed": final is not None and final >= Decimal("75"),
-                }
-            )
-
-        general_average = None
-        if finals:
-            general_average = (sum(finals) / len(finals)).quantize(Decimal("0.01"))
-
         submissions = student.activity_submissions.select_related("activity").filter(
-            activity__school_year=school_year
+            activity__school_year=school_year,
+            activity__is_archived=False,
         )
         activity_by_subject = {}
         for submission in submissions:
@@ -1672,6 +2183,120 @@ class ReportCardView(AccessStudentMixin, DetailView):
             }
         )
         return context
+
+
+class ReportCardExportView(AccessStudentMixin, StaffMixin, View):
+    """Download the report card as a CSV spreadsheet."""
+
+    def get_object(self, queryset=None):
+        return get_object_or_404(Student, pk=self.kwargs["pk"])
+
+    def get(self, request, pk):
+        student = self.get_object()
+        school_year = student.school_year
+        terms, subject_rows, general_average = services.report_card_rows(
+            student, school_year
+        )
+        attendance = services.summarize_attendance(student.attendance_records.all())
+
+        def safe(value):
+            text = "" if value is None else str(value)
+            if text[:1] in ("=", "+", "-", "@"):
+                return "'" + text
+            return text
+
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        filename = f"report-card-{student.lrn}-{school_year}.csv"
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response.write("\ufeff")
+        writer = csv.writer(response)
+        writer.writerow(["Student", safe(student.full_name)])
+        writer.writerow(["LRN", safe(student.lrn)])
+        writer.writerow(
+            [
+                "Grade and section",
+                f"Grade {student.grade_level} - {student.strand} {student.section}",
+            ]
+        )
+        writer.writerow(["School year", safe(school_year)])
+        writer.writerow([])
+        writer.writerow(
+            ["Learning Area", *terms, "Final", "Remarks"]
+        )
+        for row in subject_rows:
+            writer.writerow(
+                [
+                    safe(row["subject"]),
+                    *[safe(row[term.lower()]) for term in terms],
+                    safe(row["final"]),
+                    "Passed" if row["passed"] else "Failed",
+                ]
+            )
+        writer.writerow([])
+        writer.writerow(["General average", safe(general_average)])
+        writer.writerow(["Attendance rate", f"{attendance['rate']}%"])
+        writer.writerow(
+            [
+                "Attendance counts",
+                f"Present {attendance['present']}, Late {attendance['late']}, "
+                f"Absent {attendance['absent']}, Excused {attendance['excused']}",
+            ]
+        )
+        return response
+
+
+class RecommendationRosterExportView(StaffMixin, View):
+    """Download all visible high-risk students and the first suggested step."""
+
+    def get(self, request):
+        scope = permissions.visible_students(request.user)
+        high_risk = (
+            services.latest_predictions(scope)
+            .filter(risk_level="HIGH")
+            .select_related("student")
+            .order_by("student__last_name", "student__first_name")
+        )
+        recommendations = services.recommended_interventions("HIGH")
+        first_step = recommendations[0][1] if recommendations else ""
+
+        def safe(value):
+            text = "" if value is None else str(value)
+            if text[:1] in ("=", "+", "-", "@"):
+                return "'" + text
+            return text
+
+        response = HttpResponse(content_type="text/csv; charset=utf-8")
+        filename = f"recommendation-roster-{services.current_school_year()}.csv"
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response.write("\ufeff")
+        writer = csv.writer(response)
+        writer.writerow(
+            [
+                "Student",
+                "LRN",
+                "Grade level",
+                "Strand",
+                "Section",
+                "Risk score",
+                "Risk level",
+                "Suggested first step",
+            ]
+        )
+        for prediction in high_risk:
+            student = prediction.student
+            writer.writerow(
+                [
+                    safe(student.full_name),
+                    safe(student.lrn),
+                    safe(student.grade_level),
+                    safe(student.strand),
+                    safe(student.section),
+                    safe(prediction.risk_score),
+                    safe(prediction.risk_level),
+                    safe(first_step),
+                ]
+            )
+        return response
 
 
 class SchoolReportView(StaffMixin, View):
@@ -1813,7 +2438,9 @@ class ActivityLogView(RoleRequiredMixin, ListView):
     roles = (User.Role.ADMIN,)
 
     def get_queryset(self):
-        return ActivityLog.objects.select_related("user").order_by("-created_at")
+        return ActivityLog.objects.select_related(
+            "user", "activity", "student"
+        ).order_by("-created_at")
 
 
 def how_it_works(request):
@@ -2070,6 +2697,207 @@ class EscalationUpdateView(ScopedStudentFormMixin, ScopedStudentObjectMixin, Sta
         return reverse("escalation_list")
 
 
+class DataHealthView(RoleRequiredMixin, View):
+    """Admin view of missing or stale records that weaken analytics."""
+
+    template_name = "analytics/data_health.html"
+    roles = (User.Role.ADMIN,)
+
+    def get(self, request):
+        students = Student.objects.filter(
+            enrollment_status=Student.EnrollmentStatus.ENROLLED
+        )
+        school_year = services.current_school_year()
+        latest = services.latest_predictions(students)
+        predicted_ids = set(latest.values_list("student_id", flat=True))
+        all_ids = set(students.values_list("pk", flat=True))
+        stale_cutoff = timezone.now() - timedelta(days=30)
+        stale_ids = set(
+            latest.filter(predicted_at__lt=stale_cutoff).values_list(
+                "student_id", flat=True
+            )
+        )
+
+        metrics = [
+            {
+                "key": "grades",
+                "title": "No grades this school year",
+                "description": "Students with no academic record for the current school year.",
+                "queryset": students.exclude(
+                    academic_records__school_year=school_year
+                ),
+            },
+            {
+                "key": "attendance",
+                "title": "No attendance records",
+                "description": "Students with no attendance entry on file.",
+                "queryset": students.filter(attendance_records__isnull=True),
+            },
+            {
+                "key": "activities",
+                "title": "No activity records this school year",
+                "description": "Students with no submission for any activity in the current school year.",
+                "queryset": students.exclude(
+                    activity_submissions__activity__school_year=school_year
+                ),
+            },
+            {
+                "key": "teachers",
+                "title": "No teacher assigned",
+                "description": "Students who are not linked to any teacher and are invisible to teacher accounts.",
+                "queryset": students.filter(teachers__isnull=True),
+            },
+            {
+                "key": "predictions",
+                "title": "No risk prediction yet",
+                "description": "Students missing from the latest prediction run.",
+                "queryset": students.exclude(pk__in=predicted_ids),
+            },
+            {
+                "key": "stale",
+                "title": "Stale risk prediction",
+                "description": "Latest prediction is more than 30 days old.",
+                "queryset": students.filter(pk__in=stale_ids),
+            },
+        ]
+        rows = []
+        for metric in metrics:
+            queryset = metric["queryset"]
+            rows.append(
+                {
+                    "key": metric["key"],
+                    "title": metric["title"],
+                    "description": metric["description"],
+                    "count": queryset.count(),
+                    "students": list(
+                        queryset.order_by("last_name", "first_name")[:6]
+                    ),
+                }
+            )
+
+        context = {
+            "school_year": school_year,
+            "rows": rows,
+            "student_count": len(all_ids),
+            "predicted_count": len(predicted_ids),
+            "archived_count": ClassActivity.all_objects.filter(
+                is_archived=True
+            ).count(),
+            "issue_count": sum(1 for row in rows if row["count"]),
+        }
+        return render(request, self.template_name, context)
+
+
+class SchoolYearRolloverView(RoleRequiredMixin, View):
+    """Promote Grade 11 and graduate Grade 12 for the next school year."""
+
+    template_name = "analytics/rollover.html"
+    roles = (User.Role.ADMIN,)
+
+    def _preview(self, next_year):
+        enrolled = Student.objects.filter(
+            enrollment_status=Student.EnrollmentStatus.ENROLLED
+        )
+        promote = enrolled.filter(grade_level=Student.GradeLevel.GRADE_11)
+        graduate = enrolled.filter(grade_level=Student.GradeLevel.GRADE_12)
+        return {
+            "next_year": next_year,
+            "promote_count": promote.count(),
+            "graduate_count": graduate.count(),
+            "enrolled_count": enrolled.count(),
+            "promote_samples": list(
+                promote.order_by("last_name", "first_name")[:6]
+            ),
+            "graduate_samples": list(
+                graduate.order_by("last_name", "first_name")[:6]
+            ),
+        }
+
+    def get(self, request):
+        next_year = (
+            (request.GET.get("next_year") or "").strip()
+            or services.next_school_year()
+        )
+        context = self._preview(next_year)
+        context["current_year"] = services.current_school_year()
+        return render(request, self.template_name, context)
+
+    def post(self, request):
+        next_year = (request.POST.get("next_year") or "").strip()
+        confirm = (request.POST.get("confirm") or "").strip()
+        context = self._preview(next_year)
+        context["current_year"] = services.current_school_year()
+        if confirm != "ROLLOVER":
+            messages.error(
+                request, "Type ROLLOVER in the confirmation box to continue."
+            )
+            return render(request, self.template_name, context)
+        parts = next_year.split("-")
+        valid = (
+            len(parts) == 2
+            and all(len(part) == 4 and part.isdigit() for part in parts)
+            and int(parts[1]) == int(parts[0]) + 1
+        )
+        if not valid:
+            messages.error(
+                request, "Enter the next school year in the form 2026-2027."
+            )
+            return render(request, self.template_name, context)
+        if next_year == services.current_school_year():
+            messages.error(request, "The next school year must be different.")
+            return render(request, self.template_name, context)
+        if not context["promote_count"] and not context["graduate_count"]:
+            messages.warning(
+                request,
+                "No enrolled Grade 11 or Grade 12 students were found. Nothing changed.",
+            )
+            return render(request, self.template_name, context)
+
+        promote_ids = list(
+            Student.objects.filter(
+                enrollment_status=Student.EnrollmentStatus.ENROLLED,
+                grade_level=Student.GradeLevel.GRADE_11,
+            ).values_list("pk", flat=True)
+        )
+        graduate_ids = list(
+            Student.objects.filter(
+                enrollment_status=Student.EnrollmentStatus.ENROLLED,
+                grade_level=Student.GradeLevel.GRADE_12,
+            ).values_list("pk", flat=True)
+        )
+        with transaction.atomic():
+            if promote_ids:
+                Student.objects.filter(pk__in=promote_ids).update(
+                    grade_level=Student.GradeLevel.GRADE_12,
+                    school_year=next_year,
+                    updated_at=timezone.now(),
+                )
+            if graduate_ids:
+                Student.objects.filter(pk__in=graduate_ids).update(
+                    enrollment_status=Student.EnrollmentStatus.GRADUATED,
+                    updated_at=timezone.now(),
+                )
+            SystemSetting.objects.update_or_create(
+                key="school_year",
+                defaults={
+                    "value": next_year,
+                    "description": "Current school year used across dashboards and reports",
+                },
+            )
+            log_activity(
+                request.user,
+                "system.rollover",
+                f"SY {next_year}: {len(promote_ids)} promoted, "
+                f"{len(graduate_ids)} graduated",
+            )
+        messages.success(
+            request,
+            f"Rollover to {next_year} complete: {len(promote_ids)} promoted to Grade 12, "
+            f"{len(graduate_ids)} marked Graduated.",
+        )
+        return redirect("data_health")
+
+
 class NotificationSettingsView(RoleRequiredMixin, View):
     template_name = "analytics/settings.html"
     roles = (User.Role.ADMIN,)
@@ -2081,6 +2909,7 @@ class NotificationSettingsView(RoleRequiredMixin, View):
                 "risk_threshold_high": services.get_setting("risk_threshold_high", "0.70"),
                 "risk_threshold_moderate": services.get_setting("risk_threshold_moderate", "0.40"),
                 "attendance_warning": services.get_setting("attendance_warning", "80"),
+                "late_grace_days": services.get_setting("late_grace_days", "0"),
             }
         )
         return render(request, self.template_name, {"form": form, "current": services.get_setting})
@@ -2094,8 +2923,18 @@ class NotificationSettingsView(RoleRequiredMixin, View):
                     key=key,
                     defaults={"value": str(value)},
                 )
-            log_activity(request.user, "settings.updated", "Risk thresholds updated")
-            messages.success(request, "Risk thresholds updated.")
+            SystemSetting.objects.update_or_create(
+                key="late_grace_days",
+                defaults={"value": str(form.cleaned_data.get("late_grace_days") or 0)},
+            )
+            log_activity(
+                request.user,
+                "settings.updated",
+                "Risk thresholds and late grace period updated",
+            )
+            messages.success(
+                request, "Risk thresholds and late grace period updated."
+            )
             return redirect("settings")
         return render(request, self.template_name, {"form": form, "current": services.get_setting})
 

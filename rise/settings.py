@@ -207,7 +207,8 @@ WSGI_APPLICATION = 'rise.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        # RISE_DB_PATH lets a container point SQLite at a persistent disk.
+        'NAME': os.getenv('RISE_DB_PATH', str(BASE_DIR / 'db.sqlite3')),
     }
 }
 

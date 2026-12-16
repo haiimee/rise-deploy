@@ -3,6 +3,7 @@ from datetime import date
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Max
 
 from .models import (
     AcademicRecord,
@@ -192,12 +193,16 @@ class ClassActivityForm(forms.ModelForm):
             "section",
             "due_date",
             "max_score",
+            "late_grace_days",
             "description",
         ]
         widgets = {
             "due_date": forms.DateInput(attrs={"type": "date"}),
             "max_score": forms.NumberInput(
                 attrs={"min": "0.01", "max": "1000", "step": "0.01"}
+            ),
+            "late_grace_days": forms.NumberInput(
+                attrs={"min": "0", "max": "30", "step": "1"}
             ),
             "description": forms.Textarea(attrs={"rows": 3}),
             "school_year": forms.TextInput(
@@ -207,20 +212,60 @@ class ClassActivityForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         self.visible_students = kwargs.pop("visible_students", None)
+        self.lock_class = kwargs.pop("lock_class", False)
         super().__init__(*args, **kwargs)
         base = (
             self.visible_students
             if self.visible_students is not None
             else Student.objects.all()
         )
-        sections = list(
-            base.order_by("section").values_list("section", flat=True).distinct()
-        )
+        sections = sorted(set(base.values_list("section", flat=True)))
         self.fields["section"] = forms.ChoiceField(
             label="Section",
+            required=False,
             choices=[("", "Select section")]
             + [(section, section) for section in sections],
         )
+        class_combinations = set(
+            base.values_list("school_year", "grade_level", "strand", "section")
+        )
+        self.class_options = []
+        for school_year, grade_level, strand, section in sorted(class_combinations):
+            value = "|".join((school_year, grade_level, strand, section))
+            label = f"Grade {grade_level} {strand} - {section} ({school_year})"
+            self.class_options.append((value, label))
+        self.fields["class_section"] = forms.ChoiceField(
+            label="Class section",
+            required=False,
+            choices=[("", "Select class section")] + self.class_options,
+        )
+        # The class picker drives these four fields. They stay on the form so
+        # older links and integrations can keep posting them directly.
+        for field_name in ("school_year", "grade_level", "strand", "section"):
+            self.fields[field_name].required = False
+
+        initial = dict(self.initial or {})
+        if self.lock_class and self.instance.pk:
+            parts = [
+                self.instance.school_year,
+                self.instance.grade_level,
+                self.instance.strand,
+                self.instance.section,
+            ]
+            candidate = "|".join(str(part) for part in parts)
+            if any(value == candidate for value, _label in self.class_options):
+                initial["class_section"] = candidate
+            self.fields["class_section"].disabled = True
+        elif not initial.get("class_section"):
+            parts = [
+                initial.get(field_name)
+                for field_name in ("school_year", "grade_level", "strand", "section")
+            ]
+            if all(parts):
+                candidate = "|".join(str(part) for part in parts)
+                if any(value == candidate for value, _label in self.class_options):
+                    initial["class_section"] = candidate
+        self.initial = initial
 
     def clean_school_year(self):
         value = self.cleaned_data.get("school_year")
@@ -231,29 +276,103 @@ class ClassActivityForm(forms.ModelForm):
         value = self.cleaned_data.get("max_score")
         if value is not None and value <= 0:
             raise ValidationError("Maximum score must be greater than zero.")
+        if value is not None and self.instance.pk:
+            highest = self.instance.submissions.aggregate(highest=Max("score"))[
+                "highest"
+            ]
+            if highest is not None and value < highest:
+                raise ValidationError(
+                    "Maximum score cannot be lower than the highest recorded "
+                    f"score ({highest})."
+                )
+        return value
+
+    def clean_late_grace_days(self):
+        value = self.cleaned_data.get("late_grace_days")
+        if value is not None and value > 30:
+            raise ValidationError("Late grace period must be 30 days or less.")
         return value
 
     def clean(self):
         cleaned = super().clean()
-        required = ("grade_level", "strand", "section", "school_year")
-        if all(cleaned.get(field) for field in required):
-            base = (
-                self.visible_students
-                if self.visible_students is not None
-                else Student.objects.all()
-            )
-            exists = base.filter(
+        if self.lock_class and self.instance.pk:
+            # The class is fixed after creation. Keep the stored values even
+            # if the teacher no longer has that roster in their visible scope.
+            for field_name in ("school_year", "grade_level", "strand", "section"):
+                self._errors.pop(field_name, None)
+                cleaned[field_name] = getattr(self.instance, field_name)
+        else:
+            class_value = (cleaned.get("class_section") or "").strip()
+            if class_value:
+                parts = class_value.split("|")
+                if len(parts) != 4 or not any(
+                    value == class_value for value, _label in self.class_options
+                ):
+                    self.add_error("class_section", "Choose a valid class section.")
+                    return cleaned
+                resolved = dict(
+                    zip(("school_year", "grade_level", "strand", "section"), parts)
+                )
+                for field_name, value in resolved.items():
+                    # The class picker is authoritative; clear any stale errors
+                    # from the hidden legacy inputs.
+                    self._errors.pop(field_name, None)
+                    cleaned[field_name] = value
+            else:
+                required = ("grade_level", "strand", "section", "school_year")
+                if not all(cleaned.get(field_name) for field_name in required):
+                    self.add_error("class_section", "Choose a class section.")
+                    return cleaned
+
+            required = ("grade_level", "strand", "section", "school_year")
+            if all(cleaned.get(field_name) for field_name in required):
+                base = (
+                    self.visible_students
+                    if self.visible_students is not None
+                    else Student.objects.all()
+                )
+                exists = base.filter(
+                    grade_level=cleaned["grade_level"],
+                    strand=cleaned["strand"],
+                    section=cleaned["section"],
+                    school_year=cleaned["school_year"],
+                ).exists()
+                if not exists:
+                    self.add_error(
+                        "class_section",
+                        "No students match this class section and school year.",
+                    )
+                    return cleaned
+
+        title = (cleaned.get("title") or "").strip()
+        subject = (cleaned.get("subject") or "").strip()
+        if title and subject and cleaned.get("term"):
+            duplicate = ClassActivity.objects.filter(
+                title=title,
+                subject=subject,
+                school_year=cleaned["school_year"],
+                term=cleaned["term"],
                 grade_level=cleaned["grade_level"],
                 strand=cleaned["strand"],
                 section=cleaned["section"],
-                school_year=cleaned["school_year"],
-            ).exists()
-            if not exists:
+            )
+            if self.instance.pk:
+                duplicate = duplicate.exclude(pk=self.instance.pk)
+            if duplicate.exists():
                 self.add_error(
-                    "section",
-                    "No students match this grade, strand, section, and school year.",
+                    "title",
+                    "May existing activity ka nang may parehong title para sa "
+                    "class na ito. Magdagdag ng numero (hal. Quiz 2) o baguhin "
+                    "ang title.",
                 )
         return cleaned
+
+    def validate_unique(self):
+        # The duplicate title message is already shown on the title field, so
+        # skip the model's generic constraint text.
+        if "title" in self._errors:
+            return
+        super().validate_unique()
 
 
 class InterventionForm(forms.ModelForm):
@@ -366,6 +485,7 @@ SYSTEM_SETTING_FIELDS = {
     "risk_threshold_high": "HIGH risk threshold (probability)",
     "risk_threshold_moderate": "MODERATE risk threshold (probability)",
     "attendance_warning": "Attendance warning cutoff (%)",
+    "late_grace_days": "Late grace period (days)",
 }
 
 
@@ -390,6 +510,16 @@ class SystemSettingsForm(forms.Form):
         max_value=100.0,
         decimal_places=1,
         help_text="Students with attendance below this are highlighted.",
+    )
+    late_grace_days = forms.IntegerField(
+        label=SYSTEM_SETTING_FIELDS["late_grace_days"],
+        min_value=0,
+        max_value=30,
+        required=False,
+        help_text=(
+            "Work recorded within this many days after the due date still counts "
+            "as on time. Use 0 for no grace period."
+        ),
     )
 
     def clean(self):

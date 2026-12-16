@@ -30,6 +30,13 @@
     </div>
 </div>
 
+{% if subject_chips %}
+<div class="subject-chips-row" aria-label="Subjects in this student's grade records">
+    <span class="subject-chips-label">{% icon 'report' size=14 %} Subjects</span>
+    {% for subject in subject_chips %}<span class="subject-chip">{{ subject }}</span>{% endfor %}
+</div>
+{% endif %}
+
 {% if latest_prediction %}
 <div class="section">
     <div class="alert {% if latest_prediction.risk_level == 'HIGH' %}alert-warning{% else %}alert-info{% endif %}">
@@ -145,11 +152,28 @@
     <div class="card">
         <h2>{% icon 'notes' size=17 %} Activities</h2>
         <div class="mini-metrics">
-            <div><span>Completed</span><strong>{{ activity_summary.completed }}</strong></div>
+            <div><span>Done</span><strong>{{ activity_summary.completed }}</strong></div>
             <div><span>Missing</span><strong>{{ activity_summary.missing }}</strong></div>
+            {% if activity_summary.pending %}<div><span>Not yet due</span><strong>{{ activity_summary.pending }}</strong></div>{% endif %}
             <div><span>Excused</span><strong>{{ activity_summary.excused }}</strong></div>
-            <div><span>Completion</span><strong>{{ activity_summary.rate }}%</strong></div>
+            <div><span>Completion</span><strong>{{ activity_summary.rate_display }}</strong></div>
         </div>
+        {% if recent_submissions %}
+        <p class="muted section-note">Recent work</p>
+        <ul class="compact-list">
+            {% for submission in recent_submissions %}
+            <li>
+                <span class="badge {{ submission.status_class }}">{{ submission.display_status }}</span>
+                {% if user.role == 'TEACHER' or user.role == 'GUIDANCE' or user.role == 'ADMIN' %}
+                <a href="{% url 'activity_detail' submission.activity.pk %}">{{ submission.activity.title }}</a>
+                {% else %}
+                <strong>{{ submission.activity.title }}</strong>
+                {% endif %}
+                <span class="muted">&middot; due {{ submission.activity.due_date|date:"M j" }} &middot; {{ submission.score|default_if_none:"—" }} / {{ submission.activity.max_score|floatformat:"-2" }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
         {% if missing_activities %}
         <p class="muted section-note">Missing work</p>
         <ul class="compact-list">

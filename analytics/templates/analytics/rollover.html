@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}School Year Rollover | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'settings' %}">Settings</a><span class="crumb-sep">/</span>Rollover{% endblock %}
+{% block content %}
+<div class="page-head page-head-form">
+    <div>
+        <h1>{% icon 'refresh' size=24 class_='page-title-ico' %}School Year Rollover</h1>
+        <p class="sub">Promote enrolled Grade 11 students to Grade 12 and mark enrolled Grade 12 students as Graduated.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'settings' %}">{% icon 'arrow-left' size=15 %} Back to Settings</a>
+    </div>
+</div>
+
+<div class="form-alert" role="alert">
+    {% icon 'alert' size=16 %}
+    <div>
+        <strong>Back up the database before running a rollover.</strong>
+        This changes student grade levels, school years, and enrollment statuses in bulk.
+        Activity, grade, and attendance history stays attached to each student.
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat">
+        <span class="stat-ico">{% icon 'students' size=20 %}</span>
+        <div class="value">{{ enrolled_count }}</div>
+        <div class="label">Enrolled students</div>
+    </div>
+    <div class="stat good">
+        <span class="stat-ico">{% icon 'trending-up' size=20 %}</span>
+        <div class="value">{{ promote_count }}</div>
+        <div class="label">Grade 11 &rarr; Grade 12</div>
+    </div>
+    <div class="stat warn">
+        <span class="stat-ico">{% icon 'school' size=20 %}</span>
+        <div class="value">{{ graduate_count }}</div>
+        <div class="label">Grade 12 &rarr; Graduated</div>
+    </div>
+</div>
+
+<div class="form-card">
+    <form method="post" class="rollover-form" data-no-loading>
+        {% csrf_token %}
+        <div class="live-field">
+            <label for="next-year">Next school year</label>
+            <div class="input-wrap">
+                <span class="input-ico">{% icon 'calendar' size=16 %}</span>
+                <input id="next-year" type="text" name="next_year" value="{{ next_year }}"
+                       placeholder="2026-2027" maxlength="9" required
+                       aria-describedby="next-year-help">
+            </div>
+            <p class="field-hint" id="next-year-help">
+                Current school year: <strong>{{ current_year }}</strong>. Use the format YYYY-YYYY
+                with consecutive years.
+            </p>
+        </div>
+
+        <div class="live-field">
+            <label for="rollover-confirm">Type ROLLOVER to confirm</label>
+            <div class="input-wrap">
+                <span class="input-ico">{% icon 'lock' size=16 %}</span>
+                <input id="rollover-confirm" type="text" name="confirm" value=""
+                       placeholder="ROLLOVER" autocomplete="off" required>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-danger">{% icon 'refresh' size=15 %} Run rollover</button>
+            <a class="btn btn-secondary" href="{% url 'settings' %}">Cancel</a>
+        </div>
+    </form>
+</div>
+
+<div class="today-columns">
+    <div class="card">
+        <h3>Grade 11 preview ({{ promote_count }})</h3>
+        {% if promote_samples %}
+        <ul class="compact-list">
+            {% for student in promote_samples %}
+            <li><a href="{% url 'student_detail' student.pk %}">{{ student.full_name }}</a>
+                <span class="muted">{{ student.section }} &middot; {{ student.school_year }}</span></li>
+            {% endfor %}
+        </ul>
+        {% if promote_count > 6 %}<p class="muted">and {{ promote_count|add:"-6" }} more.</p>{% endif %}
+        {% else %}
+        <p class="muted">No enrolled Grade 11 students.</p>
+        {% endif %}
+    </div>
+    <div class="card">
+        <h3>Grade 12 preview ({{ graduate_count }})</h3>
+        {% if graduate_samples %}
+        <ul class="compact-list">
+            {% for student in graduate_samples %}
+            <li><a href="{% url 'student_detail' student.pk %}">{{ student.full_name }}</a>
+                <span class="muted">{{ student.section }} &middot; {{ student.school_year }}</span></li>
+            {% endfor %}
+        </ul>
+        {% if graduate_count > 6 %}<p class="muted">and {{ graduate_count|add:"-6" }} more.</p>{% endif %}
+        {% else %}
+        <p class="muted">No enrolled Grade 12 students.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

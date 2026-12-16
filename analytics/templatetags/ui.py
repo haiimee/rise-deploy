@@ -58,6 +58,16 @@ _ICONS = {
 _ICON_PATH = '<svg class="icon{extra}" viewBox="0 0 24 24" width="{size}" height="{size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg>'
 
 
+@register.filter
+def date_input(value):
+    """Format a date or an already-bound ISO string for <input type="date">."""
+    if not value:
+        return ""
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d")
+    return str(value)[:10]
+
+
 @register.simple_tag
 def icon(name, size=18, class_=""):
     """Render an inline SVG icon by name (offline, dependency-free)."""

@@ -10,6 +10,7 @@
     </div>
     <div class="actions">
         <a class="btn" href="{% url 'activity_create' %}">{% icon 'plus' size=15 %} New Activity</a>
+        <a class="btn btn-secondary" href="{% url 'activity_archived_list' %}">{% icon 'refresh' size=15 %} Archived</a>
     </div>
 </div>
 
@@ -22,7 +23,12 @@
     <div class="stat good">
         <span class="stat-ico">{% icon 'check' size=20 %}</span>
         <div class="value">{{ summary.completed }}</div>
-        <div class="label">Completed submissions</div>
+        <div class="label">Done submissions</div>
+    </div>
+    <div class="stat warn">
+        <span class="stat-ico">{% icon 'clock' size=20 %}</span>
+        <div class="value">{{ summary.late }}</div>
+        <div class="label">Late submissions</div>
     </div>
     <div class="stat high-risk">
         <span class="stat-ico">{% icon 'alert' size=20 %}</span>
@@ -30,17 +36,23 @@
         <div class="label">Missing submissions</div>
     </div>
     <div class="stat">
+        <span class="stat-ico">{% icon 'clock' size=20 %}</span>
+        <div class="value">{{ summary.pending }}</div>
+        <div class="label">Not yet due</div>
+    </div>
+    <div class="stat">
         <span class="stat-ico">{% icon 'target' size=20 %}</span>
-        <div class="value">{{ summary.rate }}%</div>
+        <div class="value">{{ summary.rate_display }}</div>
         <div class="label">Completion rate</div>
     </div>
 </div>
 <p class="muted activity-rate-note">
     Based on {{ summary.total }} student-activity record{{ summary.total|pluralize }} for the activities matching these filters.
+    Work for activities whose due date has not passed is shown as <strong>Not yet due</strong> and is excluded from missing and completion counts.
     Use the status filter on an activity to focus on missing work.
 </p>
 
-<div class="filter-card">
+<div class="filter-card activity-list-filter">
     <div class="filter-head">
         {% icon 'filter' size=15 %} <span>Filters</span>
         <span class="filter-chips">
@@ -50,6 +62,7 @@
             {% if filters.grade_level %}<span class="filter-chip">Grade {{ filters.grade_level }}</span>{% endif %}
             {% if filters.strand %}<span class="filter-chip">{{ filters.strand }}</span>{% endif %}
             {% if filters.section %}<span class="filter-chip">{{ filters.section }}</span>{% endif %}
+            {% if filters.subject %}<span class="filter-chip">{{ filters.subject }}</span>{% endif %}
             {% if only_missing %}<span class="filter-chip">With missing work</span>{% endif %}
         </span>
         <span class="filter-hint">Dropdowns update the list instantly</span>
@@ -58,6 +71,15 @@
         <div class="filter-field filter-field-search">
             <label for="activity-q">Search activity</label>
             <input id="activity-q" type="text" name="q" value="{{ filters.q }}" placeholder="Title or subject...">
+        </div>
+        <div class="filter-field">
+            <label for="activity-subject">Subject</label>
+            <select id="activity-subject" name="subject">
+                <option value="">All subjects</option>
+                {% for subject in subjects %}
+                <option value="{{ subject }}" {% if filters.subject == subject %}selected{% endif %}>{{ subject }}</option>
+                {% endfor %}
+            </select>
         </div>
         <div class="filter-field">
             <label for="activity-term">Term</label>
@@ -118,15 +140,16 @@
     </form>
 </div>
 
-<div class="table-wrap">
+<div class="table-wrap activity-list-table">
 <table class="activity-table">
     <thead>
         <tr>
             <th>Activity</th>
             <th>Section</th>
             <th>Due</th>
-            <th>Completed</th>
+            <th>Done</th>
             <th>Missing</th>
+            <th>Not yet due</th>
             <th>Completion</th>
             <th></th>
         </tr>
@@ -136,11 +159,14 @@
         <tr>
             <td>
                 <strong>{{ activity.title }}</strong>
-                <span class="row-sub">{{ activity.subject }} &middot; {{ activity.get_kind_display }} &middot; {{ activity.term }}</span>
+                <span class="row-sub">{{ activity.subject }} &middot; {{ activity.get_kind_display }} &middot; {{ activity.term }} &middot; {{ activity.max_score|floatformat:"-2" }} pts</span>
             </td>
             <td>Grade {{ activity.grade_level }} &middot; {{ activity.strand }} {{ activity.section }}</td>
             <td>{{ activity.due_date|date:"M j, Y" }}</td>
-            <td><span class="badge badge-low">{{ activity.completed_count }}</span></td>
+            <td>
+                <span class="badge badge-low">{{ activity.completed_count }}</span>
+                {% if activity.late_count %}<span class="row-sub">{{ activity.late_count }} late</span>{% endif %}
+            </td>
             <td>
                 {% if activity.missing_count %}
                 <span class="badge badge-high">{{ activity.missing_count }}</span>
@@ -149,15 +175,29 @@
                 {% endif %}
             </td>
             <td>
+                {% if activity.pending_count %}
+                <span class="badge badge-neutral">{{ activity.pending_count }}</span>
+                {% else %}
+                <span class="badge badge-neutral">0</span>
+                {% endif %}
+            </td>
+            <td>
                 <div class="completion-cell">
                     <div class="completion-meter"><span style="width: {{ activity.completion_rate }}%"></span></div>
-                    <span class="completion-value">{{ activity.completion_rate }}%</span>
+                    <span class="completion-value">{{ activity.rate_display }}</span>
                 </div>
             </td>
-            <td><a class="btn btn-secondary btn-small" href="{% url 'activity_detail' activity.pk %}">{% icon 'eye' size=14 %} Open</a></td>
+            <td>
+                <div class="actions">
+                    <a class="btn btn-secondary btn-small" href="{% url 'activity_detail' activity.pk %}">{% icon 'eye' size=14 %} Open</a>
+                    {% if activity.can_manage %}
+                    <a class="btn btn-secondary btn-small" href="{% url 'activity_update' activity.pk %}">{% icon 'edit' size=14 %} Edit</a>
+                    {% endif %}
+                </div>
+            </td>
         </tr>
         {% empty %}
-        <tr><td colspan="7" class="muted">No activities match these filters.</td></tr>
+        <tr><td colspan="8" class="muted">No activities match these filters.</td></tr>
         {% endfor %}
     </tbody>
 </table>

@@ -12,6 +12,7 @@
         <a class="btn btn-secondary" href="{% url 'student_detail' student.pk %}">{% icon 'arrow-left' size=15 %} Back</a>
         {% if user.role == 'TEACHER' or user.role == 'GUIDANCE' or user.role == 'ADMIN' %}
         <a class="btn btn-secondary" href="{% url 'student_report' student.pk %}">{% icon 'insights' size=15 %} Risk Report</a>
+        <a class="btn btn-secondary" href="{% url 'report_card_export' student.pk %}">{% icon 'download' size=15 %} Export CSV</a>
         {% endif %}
         <button type="button" class="btn" onclick="window.print()">{% icon 'print' size=15 %} Print / Save PDF</button>
     </div>
@@ -104,7 +105,7 @@
 
             <h2>Activities</h2>
             <dl class="report-list">
-                <dt>Completed</dt><dd>{{ activity_summary.completed }}</dd>
+                <dt>Done</dt><dd>{{ activity_summary.completed }}</dd>
                 <dt>Missing</dt><dd>{{ activity_summary.missing }}</dd>
                 <dt>Excused</dt><dd>{{ activity_summary.excused }}</dd>
                 <dt>Completion rate</dt><dd><strong>{{ activity_summary.rate }}%</strong></dd>
@@ -115,7 +116,7 @@
     <h2 class="report-section-title">Activity Summary by Subject</h2>
     <table class="report-table report-table-compact">
         <thead>
-            <tr><th>Subject</th><th class="num">Total</th><th class="num">Completed</th><th class="num">Missing</th><th class="num">Excused</th></tr>
+            <tr><th>Subject</th><th class="num">Total</th><th class="num">Done</th><th class="num">Missing</th><th class="num">Excused</th></tr>
         </thead>
         <tbody>
             {% for row in activity_by_subject %}

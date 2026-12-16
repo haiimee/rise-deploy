@@ -5,8 +5,8 @@
 {% block content %}
 <div class="page-head" style="margin-bottom:16px">
     <div>
-        <h1>{% icon 'settings' size=24 class_='page-title-ico' %}Risk Threshold Settings</h1>
-        <p class="sub">These values control how predictions are classified as LOW, MODERATE, or HIGH risk.</p>
+        <h1>{% icon 'settings' size=24 class_='page-title-ico' %}Risk & Grading Settings</h1>
+        <p class="sub">These values control risk classification and the late-work grace period used when scores are saved.</p>
     </div>
 </div>
 
@@ -25,4 +25,21 @@
         <button type="submit" class="btn">{% icon 'check' size=15 %} Save settings</button>
     </div>
 </form>
+
+<div class="section">
+    <div class="section-header">
+        <h2>School year</h2>
+        <span class="muted">Promote Grade 11 and graduate Grade 12</span>
+    </div>
+    <div class="form-card">
+        <p>
+            Rollover changes student grade levels, school years, and enrollment statuses in bulk.
+            Preview the counts and back up the database first.
+        </p>
+        <div class="actions">
+            <a class="btn btn-secondary" href="{% url 'rollover' %}">{% icon 'refresh' size=15 %} Open School Year Rollover</a>
+            <a class="btn btn-secondary" href="{% url 'data_health' %}">{% icon 'alert' size=15 %} Check Data Health</a>
+        </div>
+    </div>
+</div>
 {% endblock %}

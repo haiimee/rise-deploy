@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load ui %}
+{% block title %}Archived Activities | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'activity_list' %}">Activities</a><span class="crumb-sep">/</span>Archived{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>{% icon 'notes' size=24 class_='page-title-ico' %}Archived Activities</h1>
+        <p class="sub">Archived activities are hidden from lists and reports, but their submissions and scores are kept. Restore one to bring it back.</p>
+    </div>
+    <div class="actions">
+        <a class="btn btn-secondary" href="{% url 'activity_list' %}">{% icon 'arrow-left' size=15 %} Back to Activities</a>
+    </div>
+</div>
+
+{% if rows %}
+<div class="table-wrap">
+<table class="activity-table">
+    <thead>
+        <tr>
+            <th>Activity</th>
+            <th>Class</th>
+            <th>Archived</th>
+            <th>Submissions</th>
+            <th class="num">Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            <td>
+                <strong>{{ row.activity.title }}</strong><br>
+                <span class="muted">{{ row.activity.subject }} &middot; {{ row.activity.get_kind_display }}</span>
+            </td>
+            <td>Grade {{ row.activity.grade_level }} {{ row.activity.strand }} {{ row.activity.section }}<br>
+                <span class="muted">{{ row.activity.school_year }} &middot; {{ row.activity.term }}</span>
+            </td>
+            <td>{{ row.activity.archived_at|date:"M j, Y H:i" }}</td>
+            <td>{{ row.submission_count }}</td>
+            <td class="num">
+                {% if row.can_restore %}
+                <form method="post" action="{% url 'activity_restore' row.activity.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-small">{% icon 'refresh' size=14 %} Restore</button>
+                </form>
+                {% else %}
+                <span class="muted">No access</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<div class="card empty-state">
+    {% icon 'notes' size=28 %}
+    <h2>No archived activities</h2>
+    <p>Activities you archive will appear here so you can restore them later.</p>
+    <a class="btn" href="{% url 'activity_list' %}">Back to Activities</a>
+</div>
+{% endif %}
+{% endblock %}

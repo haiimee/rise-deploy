@@ -1,24 +1,277 @@
 {% extends "base.html" %}
-{% load ui %}
-{% block title %}New Activity | RISE{% endblock %}
-{% block breadcrumb %}<a href="{% url 'activity_list' %}">Activities</a><span class="crumb-sep">/</span>New{% endblock %}
+{% load ui static %}
+{% block title %}{% if form.instance.pk %}Edit Activity{% else %}New Activity{% endif %} | RISE{% endblock %}
+{% block breadcrumb %}<a href="{% url 'activity_list' %}">Activities</a><span class="crumb-sep">/</span>{% if form.instance.pk %}Edit{% else %}New{% endif %}{% endblock %}
 {% block content %}
-<div class="page-head" style="margin-bottom:16px">
+<div class="page-head page-head-form">
     <div>
-        <h1>{% icon 'notes' size=24 class_='page-title-ico' %}New Activity</h1>
-        <p class="sub">Create one activity for a section. Every student in that section is marked <strong>Missing</strong> until you record their submission.</p>
+        <h1>{% icon 'notes' size=24 class_='page-title-ico' %}{% if form.instance.pk %}Edit Activity{% else %}New Activity{% endif %}</h1>
+        <p class="sub">{% if form.instance.pk %}Update the details below. The class section is locked so existing submissions stay attached to the right students.{% else %}Create one activity for a class section. Every student in that section starts as <strong>Missing</strong> until you record their submission.{% endif %}</p>
     </div>
     <div class="actions">
-        <a class="btn btn-secondary" href="{% url 'activity_list' %}">{% icon 'arrow-left' size=15 %} Back</a>
+        <button type="submit" form="activity-form" class="btn">{% icon 'check' size=15 %} {% if form.instance.pk %}Save changes{% else %}Create activity{% endif %}</button>
+        <a class="btn btn-secondary" href="{% url 'activity_list' %}">{% icon 'arrow-left' size=15 %} Back to Activities</a>
     </div>
 </div>
-<form method="post" class="form-card">
+
+<form method="post" class="form-card activity-form" id="activity-form"
+      data-live-form data-loading-label="{% if form.instance.pk %}Saving changes…{% else %}Creating the activity…{% endif %}">
     {% csrf_token %}
-    {{ form.as_p }}
-    <p class="muted form-hint">Only students you are allowed to see are added to the activity.</p>
-    <div class="actions">
-        <button type="submit" class="btn">{% icon 'check' size=15 %} Create Activity</button>
-        <a class="btn btn-secondary" href="{% url 'activity_list' %}">Cancel</a>
+
+    {% if form.errors %}
+    <div class="form-alert form-error-summary" role="alert">
+        <div>
+            <strong>Please fix the highlighted fields.</strong>
+            <ul>
+                {% for field in form %}
+                    {% for error in field.errors %}
+                    <li><a href="#{{ field.id_for_label }}">{{ field.label }}: {{ error }}</a></li>
+                    {% endfor %}
+                {% endfor %}
+                {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+            </ul>
+        </div>
+    </div>
+    {% endif %}
+
+    <section class="form-section">
+        <div class="form-section-head">
+            <span class="form-section-ico">{% icon 'notes' size=18 %}</span>
+            <div>
+                <h2>Activity details</h2>
+                <p>What learners will do, when it is due, and how it is scored.</p>
+            </div>
+        </div>
+
+        <div class="form-grid">
+            <div class="live-field span-2{% if form.title.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.title.id_for_label }}">Activity title</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'notes' size=16 %}</span>
+                    <input type="text" name="{{ form.title.html_name }}" id="{{ form.title.id_for_label }}"
+                           value="{{ form.title.value|default:'' }}" placeholder="e.g. Long quiz: Quadratic equations"
+                           maxlength="150" required
+                           data-rules="required" data-required-message="Enter an activity title."
+                           data-feedback="err-title"
+                           aria-describedby="err-title"
+                           aria-invalid="{% if form.title.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="live-feedback" id="err-title" aria-live="polite">{% for error in form.title.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field{% if form.subject.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.subject.id_for_label }}">Subject</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'report' size=16 %}</span>
+                    <input type="text" name="{{ form.subject.html_name }}" id="{{ form.subject.id_for_label }}"
+                           value="{{ form.subject.value|default:'' }}" placeholder="e.g. General Mathematics"
+                           maxlength="100" list="subject-suggestions" required
+                           data-rules="required" data-required-message="Enter the subject."
+                           data-feedback="err-subject"
+                           aria-describedby="subject-help err-subject"
+                           aria-invalid="{% if form.subject.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="field-hint" id="subject-help">Start typing to reuse a subject that already appears in your records.</p>
+                <p class="live-feedback" id="err-subject" aria-live="polite">{% for error in form.subject.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field{% if form.kind.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.kind.id_for_label }}">Type</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'filter' size=16 %}</span>
+                    <select name="{{ form.kind.html_name }}" id="{{ form.kind.id_for_label }}" required
+                            data-rules="required" data-required-message="Choose an activity type."
+                            data-feedback="err-kind"
+                            aria-describedby="err-kind"
+                            aria-invalid="{% if form.kind.errors %}true{% else %}false{% endif %}">
+                        {% for value, label in form.kind.field.choices %}
+                        <option value="{{ value }}" {% if form.kind.value == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <p class="live-feedback" id="err-kind" aria-live="polite">{% for error in form.kind.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field{% if form.due_date.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.due_date.id_for_label }}">Due date</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'calendar' size=16 %}</span>
+                    <input type="date" name="{{ form.due_date.html_name }}" id="{{ form.due_date.id_for_label }}"
+                           value="{{ form.due_date.value|date_input }}" required
+                           data-rules="required" data-required-message="Choose a due date."
+                           data-feedback="err-due-date"
+                           aria-describedby="err-due-date"
+                           aria-invalid="{% if form.due_date.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="live-feedback" id="err-due-date" aria-live="polite">{% for error in form.due_date.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field{% if form.max_score.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.max_score.id_for_label }}">Total items / max score</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'target' size=16 %}</span>
+                    <input type="number" name="{{ form.max_score.html_name }}" id="{{ form.max_score.id_for_label }}"
+                           value="{{ form.max_score.value|default_if_none:'' }}" placeholder="e.g. 10"
+                           min="0.01" max="1000" step="0.01" inputmode="decimal" required
+                           data-rules="required" data-required-message="Enter the total items or maximum score."
+                           data-feedback="err-max-score"
+                           aria-describedby="max-score-help err-max-score"
+                           aria-invalid="{% if form.max_score.errors %}true{% else %}false{% endif %}">
+                </div>
+                <p class="field-hint" id="max-score-help">
+                    {% if highest_recorded_score %}
+                    Highest recorded score so far: <strong>{{ highest_recorded_score|floatformat:"-2" }}</strong>. The max score cannot be set below this.
+                    {% else %}
+                    Set how many points this activity is worth. Scores will show as 8 / 10.
+                    {% endif %}
+                </p>
+                <p class="live-feedback" id="err-max-score" aria-live="polite">{% for error in form.max_score.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field span-2 grace-field{% if form.late_grace_days.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.late_grace_days.id_for_label }}">Late grace period (days)</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'clock' size=16 %}</span>
+                    <input type="number" name="{{ form.late_grace_days.html_name }}" id="{{ form.late_grace_days.id_for_label }}"
+                           value="{{ form.late_grace_days.value|default_if_none:'' }}"
+                           min="0" max="30" step="1" inputmode="numeric"
+                           placeholder="School-wide: {{ default_grace_days }}"
+                           aria-describedby="grace-help err-grace">
+                </div>
+                <p class="field-hint" id="grace-help">
+                    Leave blank to use the school-wide setting ({{ default_grace_days }} day{{ default_grace_days|pluralize }}).
+                    Work recorded within this window still counts as submitted; later work is marked Late.
+                </p>
+                <p class="live-feedback" id="err-grace" aria-live="polite">{% for error in form.late_grace_days.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field span-2{% if form.description.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.description.id_for_label }}">Description / instructions <span class="muted">(optional)</span></label>
+                <textarea name="{{ form.description.html_name }}" id="{{ form.description.id_for_label }}"
+                          rows="3" placeholder="Optional instructions, coverage, or reminders…">{% if form.description.value %}{{ form.description.value }}{% endif %}</textarea>
+                <p class="field-hint">Shown on the activity page so you can remember the coverage or reminders.</p>
+                <p class="live-feedback" aria-live="polite">{% for error in form.description.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="form-section">
+        <div class="form-section-head">
+            <span class="form-section-ico">{% icon 'students' size=18 %}</span>
+            <div>
+                <h2>Class section</h2>
+                <p>{% if form.lock_class %}This activity stays with its original class section so existing submissions remain attached to the right students.{% else %}Choose the exact group that will receive this activity. Only sections with students assigned to you are listed.{% endif %}</p>
+            </div>
+        </div>
+
+        <div class="form-grid">
+            {% if form.lock_class %}
+            <div class="live-field span-2">
+                <label>Class section</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'lock' size=16 %}</span>
+                    <input type="text" class="locked-input"
+                           value="Grade {{ form.instance.grade_level }} {{ form.instance.strand }} - {{ form.instance.section }} ({{ form.instance.school_year }})"
+                           title="Grade {{ form.instance.grade_level }} {{ form.instance.strand }} - {{ form.instance.section }} ({{ form.instance.school_year }})"
+                           readonly aria-readonly="true" aria-describedby="locked-class-help">
+                    <span class="locked-badge">{% icon 'lock' size=12 %} Locked</span>
+                </div>
+                <p class="field-hint" id="locked-class-help">The class section cannot be changed after creation. Create a new activity for a different class.</p>
+            </div>
+            {% else %}
+            <div class="live-field span-2{% if form.class_section.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.class_section.id_for_label }}">Class section</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'students' size=16 %}</span>
+                    <select name="{{ form.class_section.html_name }}" id="{{ form.class_section.id_for_label }}" required
+                            data-rules="required" data-required-message="Choose a class section."
+                            data-feedback="err-class-section"
+                            aria-describedby="class-section-help err-class-section"
+                            aria-invalid="{% if form.class_section.errors %}true{% else %}false{% endif %}">
+                        {% for value, label in form.class_section.field.choices %}
+                        <option value="{{ value }}" {% if form.class_section.value == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <p class="field-hint" id="class-section-help">Grade level, strand, section, and school year come from this choice. Only classes with students assigned to you are listed.</p>
+                <p class="live-feedback" id="err-class-section" aria-live="polite">{% for error in form.class_section.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+                {% if form.class_section.field.choices|length == 1 %}
+                <p class="form-alert" role="alert">{% icon 'alert' size=16 %} No students are assigned to you yet. Ask an administrator to assign students before creating an activity.</p>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            <div class="live-field{% if form.term.errors %} is-invalid{% endif %}" data-live-field>
+                <label for="{{ form.term.id_for_label }}">Term</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'clock' size=16 %}</span>
+                    <select name="{{ form.term.html_name }}" id="{{ form.term.id_for_label }}" required
+                            data-rules="required" data-required-message="Choose a term."
+                            data-feedback="err-term"
+                            aria-describedby="err-term"
+                            aria-invalid="{% if form.term.errors %}true{% else %}false{% endif %}">
+                        {% for value, label in form.term.field.choices %}
+                        <option value="{{ value }}" {% if form.term.value == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <p class="live-feedback" id="err-term" aria-live="polite">{% for error in form.term.errors %}{{ error }}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+            </div>
+
+            <div class="live-field">
+                <label for="school-year-display">School year</label>
+                <div class="input-wrap">
+                    <span class="input-ico">{% icon 'calendar' size=16 %}</span>
+                    <input type="text" id="school-year-display" class="locked-input"
+                           value="{{ form.school_year.value|default:'' }}"
+                           readonly aria-readonly="true" aria-describedby="school-year-help">
+                    <span class="locked-badge">{% icon 'lock' size=12 %} Auto</span>
+                </div>
+                <p class="field-hint" id="school-year-help">Set from the class section.</p>
+            </div>
+
+            <input type="hidden" name="{{ form.school_year.html_name }}" id="{{ form.school_year.id_for_label }}" value="{{ form.school_year.value|default:'' }}">
+            <input type="hidden" name="{{ form.grade_level.html_name }}" id="{{ form.grade_level.id_for_label }}" value="{{ form.grade_level.value|default:'' }}">
+            <input type="hidden" name="{{ form.strand.html_name }}" id="{{ form.strand.id_for_label }}" value="{{ form.strand.value|default:'' }}">
+            <input type="hidden" name="{{ form.section.html_name }}" id="{{ form.section.id_for_label }}" value="{{ form.section.value|default:'' }}">
+        </div>
+    </section>
+
+    <div class="form-actions">
+        <button type="submit" class="btn">{% icon 'check' size=15 %} {% if form.instance.pk %}Save changes{% else %}Create activity{% endif %}</button>
+        <a class="btn btn-secondary" href="{% if form.instance.pk %}{% url 'activity_detail' form.instance.pk %}{% else %}{% url 'activity_list' %}{% endif %}">Cancel</a>
     </div>
 </form>
+
+<script>
+(function () {
+    "use strict";
+    var select = document.getElementById("{{ form.class_section.id_for_label }}");
+    var yearDisplay = document.getElementById("school-year-display");
+    var names = ["school_year", "grade_level", "strand", "section"];
+    function sync() {
+        if (!select || !select.value) return;
+        var parts = select.value.split("|");
+        names.forEach(function (name, index) {
+            var input = document.querySelector('[name="' + name + '"]');
+            if (input) input.value = parts[index] || "";
+        });
+        if (yearDisplay) yearDisplay.value = parts[0] || "";
+    }
+    if (select) {
+        select.addEventListener("change", sync);
+        sync();
+    }
+    var firstInvalid = document.querySelector(
+        ".live-field.is-invalid input:not([type='hidden']), .live-field.is-invalid select, .live-field.is-invalid textarea"
+    );
+    if (firstInvalid) firstInvalid.focus();
+})();
+</script>
+
+<datalist id="subject-suggestions">
+    {% for subject in subject_suggestions %}<option value="{{ subject }}"></option>{% endfor %}
+</datalist>
+
+<script src="{% static 'js/live-validation.js' %}"></script>
 {% endblock %}
